@@ -1,4 +1,4 @@
-import { countDefeats, loadWorlds, levels, slothKind, slothStats, slothsPerWorld, varieties } from './world-data.mjs';
+import { countDefeats, loadWorlds, levels, slothKind, slothStats, slothsPerWorld, varieties } from './world-data.mjs?v=13';
 
 const byId = id => document.getElementById(id);
 const make = (tag, text) => {

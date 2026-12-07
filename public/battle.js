@@ -27,7 +27,7 @@ if (form) {
       const input = byId('roomValue').value.trim();
       const hosting = form.dataset.action === 'host';
       const result = await post(form.dataset.action, hosting ? { limit: Number(input) } : { code: input });
-      location.assign('/battle.html?code=' + encodeURIComponent(result.code));
+      location.assign('/battle.html?code=' + encodeURIComponent(result.code) + '&v=14');
     } catch (error) {
       message(error.message);
       button.disabled = false;
@@ -41,13 +41,19 @@ function selections() { return choices.filter(choice => choice.input.checked); }
 
 function updatePicker() {
   const count = selections().length;
+  const ready = room.players[room.side].ready;
   for (const choice of choices) {
-    choice.input.disabled = groups.some(group => group.includes(choice)) ||
+    choice.input.disabled = ready || groups.some(group => group.includes(choice)) ||
       groups.length >= room.limit || (!choice.input.checked && count >= 10);
   }
   byId('selectedCount').textContent = count + ' / 10 selected · ' + groups.length + ' / ' + room.limit + ' slots used';
-  byId('addGroup').disabled = count === 0 || groups.length >= room.limit;
-  byId('lockSquad').disabled = groups.length === 0 || count > 0;
+  byId('addGroup').disabled = ready || count === 0 || groups.length >= room.limit;
+  byId('lockSquad').disabled = groups.length === 0 && count === 0;
+  byId('lockSquad').hidden = ready;
+  byId('editLineup').hidden = !ready;
+  byId('readyState').textContent = ready ? 'You’re ready. Waiting for the other player.' :
+    count ? 'Ready will add your current selection as one unit.' : '';
+  for (const button of byId('groups').querySelectorAll('button')) button.disabled = ready;
 }
 
 function renderGroups() {
@@ -103,8 +109,7 @@ function render() {
     room.players.map(player => player.name + (player.ready ? ' (' + player.count + ' units, ' + player.members + ' sloths)' : ' (choosing)')).join(' vs ');
   byId('staging').hidden = room.phase !== 'lobby';
   byId('arena').hidden = room.phase === 'lobby';
-  byId('startBattle').hidden = room.side !== 0;
-  byId('startBattle').disabled = room.players.length !== 2 || room.players.some(player => !player.ready);
+  if (room.phase === 'lobby') updatePicker();
   if (room.phase !== 'lobby') renderArena();
   if (room.phase === 'finished') {
     message(room.winner === 'Draw' ? 'Draw.' : room.winner + ' won the battle.');
@@ -174,7 +179,7 @@ async function command(action, data) {
   revision++;
   try {
     room = await post(action, data);
-    message(action === 'squad' ? 'Lineup locked. Changes only take effect when you lock again.' : '');
+    message('');
     render();
   } catch (error) {
     message(error.message);
@@ -204,17 +209,19 @@ async function configureRoom() {
     makeRoster(worlds);
     render();
   } catch (error) { message(error.message); return; }
-  byId('addGroup').addEventListener('click', () => {
+  function addSelection() {
     const chosen = selections();
     if (!chosen.length || groups.length >= room.limit) return;
     groups.push(chosen);
     for (const choice of chosen) choice.input.checked = false;
     renderGroups();
+  }
+  byId('addGroup').addEventListener('click', addSelection);
+  byId('lockSquad').addEventListener('click', () => {
+    addSelection();
+    command('squad', { groups: groups.map(group => group.map(choice => choice.pick)) });
   });
-  byId('lockSquad').addEventListener('click', () => command('squad', {
-    groups: groups.map(group => group.map(choice => choice.pick))
-  }));
-  byId('startBattle').addEventListener('click', () => command('start'));
+  byId('editLineup').addEventListener('click', () => command('unready'));
   byId('abilityChoice').addEventListener('change', renderArena);
   byId('useAbility').addEventListener('click', () => command('order', {
     unit: selected, order: 'ability', ability: byId('abilityChoice').value

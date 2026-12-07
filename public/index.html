@@ -7,9 +7,9 @@
   <meta name="description" content="Sloths Assemble — gather your crew and take it slow.">
   <title>Sloths Assemble</title>
   <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="/lobby.css">
+  <link rel="stylesheet" href="/lobby.css?v=13">
   <link rel="stylesheet" href="/menu.css">
-  <script src="/app.js" defer></script>
+  <script src="/app.js?v=13" defer></script>
 </head>
 <body>
   <main class="page-shell">
@@ -17,11 +17,11 @@
       <a class="lobby-brand" href="/">Sloths Assemble</a>
       <nav class="lobby-menu" aria-label="Game menu">
         <a href="/" aria-current="page">Home <small>Game lobby</small></a>
-        <a href="/game.html?tab=start">Start Game <small>Create a world</small></a>
-        <a href="/game.html?tab=continue">Continue Game <small>Load a world</small></a>
-        <a href="/collection.html">Sloth Dex <small>View your sloths</small></a>
-        <a href="/host.html">Host <small>Create a PvP room</small></a>
-        <a href="/join.html">Join <small>Enter a room code</small></a>
+        <a href="/game.html?tab=start&amp;v=13">Start Game <small>Create a world</small></a>
+        <a href="/game.html?tab=continue&amp;v=13">Continue Game <small>Load a world</small></a>
+        <a href="/collection.html?v=13">Sloth Dex <small>View your sloths</small></a>
+        <a href="/host.html?v=13">Host <small>Create a PvP room</small></a>
+        <a href="/join.html?v=13">Join <small>Enter a room code</small></a>
       </nav>
       <section class="profile" aria-label="Player profile">
         <div><span class="caption">Player profile</span><strong id="playerName">Guest</strong></div>
@@ -35,8 +35,12 @@
       </div>
       <div class="lobby-copy">
         <h1 id="pageTitle">Sloths<br>Assemble</h1>
-        <p>Your adventure starts in the canopy. Create an account to save your player profile.</p>
-        <button class="lobby-button" id="heroLogin" type="button">Log in or sign up</button>
+        <p>Explore four biomes, collect sloths, and build your battle squad.</p>
+        <div class="hero-actions">
+          <a class="lobby-button" href="/game.html?tab=start&amp;v=13">Start Game</a>
+          <a class="lobby-button secondary" href="/game.html?tab=continue&amp;v=13">Continue Game</a>
+          <button class="lobby-button secondary" id="heroLogin" type="button">Log in or sign up</button>
+        </div>
       </div>
     </section>
   </main>

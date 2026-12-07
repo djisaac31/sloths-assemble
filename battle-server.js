@@ -106,6 +106,10 @@ async function battleApi({ req, res, pathname, session, sendJson, readBody, read
     else room.players.splice(side, 1);
     return send(200, { ok: true });
   }
+  if (command === 'unready' && room.phase === 'lobby') {
+    room.players[side].ready = false;
+    return send(200, snapshot(room, side));
+  }
   if (command === 'squad' && room.phase === 'lobby') {
     const { groups } = body;
     if (!Array.isArray(groups) || !groups.length || groups.length > room.limit ||
@@ -135,12 +139,7 @@ async function battleApi({ req, res, pathname, session, sendJson, readBody, read
     }
     room.players[side].squad = squad;
     room.players[side].ready = true;
-    return send(200, snapshot(room, side));
-  }
-  if (command === 'start' && room.phase === 'lobby') {
-    if (side !== 0 || room.players.length !== 2 || room.players.some(entry => !entry.ready)) {
-      return fail(409, 'Both players must lock their squads before the host can start.');
-    }
+    if (room.players.length !== 2 || room.players.some(entry => !entry.ready)) return send(200, snapshot(room, side));
     room.units = room.players.flatMap((entry, team) => entry.squad.map((group, index) => {
       const count = group.length;
       const strength = group.reduce((sum, member) => sum + member.strength, 0) / count;

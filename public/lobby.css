@@ -53,6 +53,10 @@ body {
   font-weight: 750;
 }
 .lobby-button:hover { background: #315941; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: 1.15rem; }
+.hero-actions a { text-decoration: none; }
+.hero-actions .secondary { color: #244635; background: #fffef9; border-color: #9bab9f; }
+.hero-actions .secondary:hover { background: #e4efdf; }
 .lobby-button:focus-visible { outline: 3px solid #317c6f; outline-offset: 3px; }
 
 .lobby-hero {

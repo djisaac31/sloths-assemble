@@ -6,7 +6,7 @@ A responsive game homepage with a cartoon sloth, account creation, login, and pe
 
 ### Sloth Squad PvP
 
-Both players need accounts and collected sloths in their signed-in worlds. The host chooses 1–10 battle slots per player and shares the five-character code. The other player enters it on **Join**. Each slot holds one solo sloth or one squad of 2–10 sloths. A squad moves and fights as one unit and can use all of its members’ abilities. Each player locks their lineup, then the host starts the battle.
+Both players need accounts and collected sloths in their signed-in worlds. The host chooses 1–10 battle slots per player and shares the five-character code. The other player enters it on **Join**. Each slot holds one solo sloth or one squad of 2–10 sloths. A squad moves and fights as one unit and can use all of its members’ abilities. Select sloths in the **Sloth Deck**, add them to your lineup, and press **Ready**. The match starts automatically once both players are ready.
 
 Click your unit, then the ground or an enemy to give orders. Choose an ability from the selector and press **Use ability**. Fire Breath damages nearby enemies, Quick Dash speeds up movement, Guard reduces damage taken, Healing Mist restores HP to nearby allies, Vine Snare slows nearby enemies, and Rally boosts nearby allies’ attack damage.
 

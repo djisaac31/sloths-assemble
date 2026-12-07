@@ -14,6 +14,11 @@ input { max-width: 100%; border: 1px solid #839789; }
 form, .controls { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 form[hidden] { display: none; }
 .slot { padding: .75rem 0; border-top: 1px solid #d6dece; }
+#worlds .slot { border: 1px solid #b8cdb8; border-radius: .6rem; padding: 1rem; margin-top: .55rem; background: #edf4e6; }
+#worlds .slot small { display: block; color: #42604c; font-size: .9rem; }
+.empty-worlds { padding: 1.1rem; background: #e5efd9; border: 1px solid #bacfb0; border-radius: .6rem; }
+.empty-worlds h2 { margin: 0; }
+.empty-worlds a { display: inline-block; padding: .55rem .85rem; background: #244635; color: white; border-radius: .45rem; font-weight: 750; text-decoration: none; }
 #view { width: 100%; display: block; margin: .75rem 0; border-radius: .5rem; background: #a7e6ff; image-rendering: pixelated; }
 .controls button { min-width: 2.8rem; touch-action: none; user-select: none; }
 #collection { display: flex; flex-wrap: wrap; gap: .55rem; padding: 0; list-style: none; }

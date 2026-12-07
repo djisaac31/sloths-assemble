@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Play | Sloths Assemble</title>
-  <link rel="stylesheet" href="/game.css">
+  <link rel="stylesheet" href="/game.css?v=13">
   <link rel="stylesheet" href="/menu.css">
-  <script type="module" src="/game.js"></script>
+  <script type="module" src="/game.js?v=13"></script>
 </head>
 <body>
   <main>
@@ -14,11 +14,11 @@
       <strong>Sloths Assemble</strong>
       <nav class="lobby-menu" aria-label="Game menu">
         <a data-save-world href="/">Home <small>Game lobby</small></a>
-        <a data-save-world data-mode="start" href="/game.html?tab=start">Start Game <small>Create a world</small></a>
-        <a data-save-world data-mode="continue" href="/game.html?tab=continue">Continue Game <small>Load a world</small></a>
-        <a data-save-world href="/collection.html">Sloth Dex <small>View your sloths</small></a>
-        <a data-save-world href="/host.html">Host <small>Create a PvP room</small></a>
-        <a data-save-world href="/join.html">Join <small>Enter a room code</small></a>
+        <a data-save-world data-mode="start" href="/game.html?tab=start&amp;v=13">Start Game <small>Create a world</small></a>
+        <a data-save-world data-mode="continue" href="/game.html?tab=continue&amp;v=13">Continue Game <small>Load a world</small></a>
+        <a data-save-world href="/collection.html?v=13">Sloth Dex <small>View your sloths</small></a>
+        <a data-save-world href="/host.html?v=13">Host <small>Create a PvP room</small></a>
+        <a data-save-world href="/join.html?v=13">Join <small>Enter a room code</small></a>
       </nav>
       <span id="identity">Connecting…</span>
     </header>
@@ -29,7 +29,12 @@
         <input id="name" maxlength="32" placeholder="Canopy Camp">
         <button>Start Game</button>
       </form>
-      <div id="worlds"></div>
+      <div id="worlds" aria-label="Saved worlds"></div>
+      <div id="emptyWorlds" class="empty-worlds" hidden>
+        <h2>No saved worlds yet</h2>
+        <p id="emptyWorldsMessage"></p>
+        <a href="/game.html?tab=start&amp;v=13">Create a World</a>
+      </div>
     </section>
     <section id="play" hidden>
       <div class="toolbar"><strong id="worldName"></strong><button id="leave">Save &amp; return</button></div>

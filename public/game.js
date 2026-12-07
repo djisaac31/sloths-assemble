@@ -1,5 +1,5 @@
 import { api, guestKey, loadWorlds, slothsPerWorld, varieties, levels, slothKind,
-  slothStats, statsText, unlockedLevel, packs, foods, armour, armourPacks } from './world-data.mjs';
+  slothStats, statsText, unlockedLevel, packs, foods, armour, armourPacks } from './world-data.mjs?v=13';
 
 const byId = id => document.getElementById(id);
 const canvas = byId('view');
@@ -48,14 +48,21 @@ function renderMenu() {
   byId('modeTitle').textContent = continuing ? 'Continue Game' : 'Start Game';
   byId('create').hidden = continuing;
   const list = byId('worlds');
-  list.hidden = !continuing;
+  list.hidden = !continuing || !worlds.length;
+  byId('emptyWorlds').hidden = !continuing || worlds.length > 0;
+  byId('emptyWorldsMessage').textContent = user ? 'There are no worlds saved to this account.' :
+    'There are no guest worlds saved in this browser.';
   list.replaceChildren();
-  if (!worlds.length) list.textContent = 'Your saved worlds will appear here.';
   for (const world of worlds) {
     const row = document.createElement('div');
     row.className = 'slot';
-    const label = document.createElement('span');
-    label.textContent = world.name + ' · ' + world.tamed.length + ' sloths';
+    const label = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = world.name;
+    const summary = document.createElement('small');
+    summary.textContent = levels[world.level ?? 0][0] + ' · ' + world.tamed.length + ' defeated · ' +
+      world.tamed.filter(id => !world.sold?.includes(id)).length + ' owned';
+    label.append(title, summary);
     const button = document.createElement('button');
     button.textContent = 'Continue ' + world.name;
     button.addEventListener('click', () => enter(world));

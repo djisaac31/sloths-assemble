@@ -226,9 +226,10 @@ function serveStatic(req, res, pathname) {
   if (!filePath.startsWith(PUBLIC_DIR + path.sep)) return sendJson(res, 403, { error: 'Forbidden.' });
   fs.readFile(filePath, (error, data) => {
     if (error) return sendJson(res, 404, { error: 'Not found.' });
+    const extension = path.extname(filePath);
     res.writeHead(200, {
-      'Content-Type': contentTypes[path.extname(filePath)] || 'application/octet-stream',
-      'Cache-Control': filePath.endsWith('index.html') ? 'no-cache' : 'public, max-age=86400',
+      'Content-Type': contentTypes[extension] || 'application/octet-stream',
+      'Cache-Control': extension === '.png' ? 'public, max-age=86400' : 'no-cache, must-revalidate',
       'X-Content-Type-Options': 'nosniff',
       'X-Frame-Options': 'DENY',
       'Referrer-Policy': 'no-referrer'
