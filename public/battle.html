@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sloth Squad Battle | Sloths Assemble</title>
+  <link rel="stylesheet" href="/game.css">
+  <link rel="stylesheet" href="/menu.css">
+  <link rel="stylesheet" href="/battle.css">
+  <script type="module" src="/battle.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <strong>Sloths Assemble</strong>
+      <nav class="lobby-menu" aria-label="Battle menu">
+        <a href="/">Home <small>Game lobby</small></a>
+        <a href="/host.html">Host <small>Create a room</small></a>
+        <a href="/join.html">Join <small>Enter a code</small></a>
+      </nav>
+    </header>
+    <section>
+      <div class="toolbar">
+        <h1>Squad Battle</h1>
+        <div><button id="copyCode" type="button">Copy room code</button> <button id="leaveRoom" type="button">Leave room</button></div>
+      </div>
+      <p id="roomInfo"></p>
+      <p id="battleStatus" role="status"></p>
+      <div id="staging" hidden>
+        <h2>Assemble your battle lineup</h2>
+        <p>Select one sloth for a solo unit, or 2–10 for a squad. Add the selection to your lineup, then lock it when you’re ready.</p>
+        <div id="roster"></div>
+        <p id="selectedCount"></p>
+        <button id="addGroup" type="button">Add to Lineup</button>
+        <h3>Battle lineup</h3>
+        <ol id="groups"></ol>
+        <div class="controls"><button id="lockSquad" type="button">Lock Lineup</button><button id="startBattle" type="button">Start Battle</button></div>
+      </div>
+      <div id="arena" hidden>
+        <p>Select a solo sloth or squad, then select the ground to move or an enemy to attack. The last player with a unit standing wins.</p>
+        <div class="battlefield" id="battlefield" aria-label="Battlefield"></div>
+        <div class="controls">
+          <span id="unitInfo">Select one of your units.</span>
+          <label for="abilityChoice">Ability</label><select id="abilityChoice"></select>
+          <button id="useAbility" type="button" disabled>Use ability</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

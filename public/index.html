@@ -20,6 +20,8 @@
         <a href="/game.html?tab=start">Start Game <small>Create a world</small></a>
         <a href="/game.html?tab=continue">Continue Game <small>Load a world</small></a>
         <a href="/collection.html">Sloth Collection <small>View your sloths</small></a>
+        <a href="/host.html">Host <small>Create a PvP room</small></a>
+        <a href="/join.html">Join <small>Enter a room code</small></a>
       </nav>
       <section class="profile" aria-label="Player profile">
         <div><span class="caption">Player profile</span><strong id="playerName">Guest</strong></div>
@@ -55,6 +57,7 @@
       <input id="username" name="username" autocomplete="username" minlength="3" maxlength="20" pattern="[A-Za-z0-9_]+" required placeholder="forest_friend">
       <label for="password">Password</label>
       <input id="password" name="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required placeholder="At least 8 characters">
+      <label class="show-password"><input id="showPassword" type="checkbox"> Show password</label>
       <p class="form-message" id="formMessage" role="status" aria-live="polite"></p>
       <button class="submit-button" id="submitButton" type="submit">Log in</button>
     </form>

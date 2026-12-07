@@ -19,6 +19,14 @@ form[hidden] { display: none; }
 #collection { display: flex; flex-wrap: wrap; gap: .55rem; padding: 0; list-style: none; }
 #collection li { border-radius: .45rem; background: #e1efda; padding: .45rem .7rem; }
 #status:empty { display: none; }
+#viewport:fullscreen { background: #101b14; display: flex; flex-direction: column; justify-content: center; padding: .5rem; }
+#viewport:fullscreen #view { width: 100%; min-height: 0; object-fit: contain; }
+#viewport:fullscreen #fullscreen { align-self: flex-end; }
+#viewport.expanded { position: fixed; inset: 0; z-index: 20; background: #101b14; display: flex; flex-direction: column; justify-content: center; padding: .5rem; }
+#viewport.expanded #view { width: 100%; min-height: 0; object-fit: contain; }
+#viewport.expanded #fullscreen { align-self: flex-end; }
+select { font: inherit; padding: .45rem; }
+#slothStats { padding: .75rem; background: #e6efdf; border-radius: .45rem; margin-block: .75rem; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .6rem; padding: 0; list-style: none; }
 .stats > * { display: grid; gap: .2rem; background: #e6efdf; border-radius: .45rem; padding: .65rem .8rem; overflow-wrap: anywhere; }
 .stats dd { margin: 0; font-size: 1.4rem; font-weight: 800; }

@@ -80,6 +80,8 @@ body {
 }
 .lobby-copy p { color: #46594d; max-width: 32rem; font-size: 1.075rem; line-height: 1.65; }
 .auth-dialog h2, .dialog-icon { font-family: system-ui, sans-serif; font-weight: 800; }
+.auth-dialog .show-password { display: flex; align-items: center; gap: .45rem; }
+.auth-dialog .show-password input { width: auto; }
 
 @media (max-width: 700px) {
   .lobby-hero { grid-template-columns: 1fr; }

@@ -2,6 +2,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { battleApi } = require('./battle-server');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
@@ -117,6 +118,9 @@ function rateLimited(req) {
 }
 
 async function handleApi(req, res, pathname) {
+  if (pathname.startsWith('/api/battle/')) {
+    return battleApi({ req, res, pathname, session: sessionFromRequest(req), sendJson, readBody, readUsers, allowedOrigin });
+  }
   if (pathname === '/api/health' && req.method === 'GET') return sendJson(res, 200, { ok: true });
 
   if (pathname === '/api/me' && req.method === 'GET') {
@@ -192,11 +196,29 @@ function validWorld(world) {
     typeof world.name === 'string' && world.name.trim().length > 0 && world.name.length <= 32 &&
     Number.isInteger(world.seed) && world.seed >= 0 && world.seed <= 0xffffffff &&
     [world.x, world.y].every(value => Number.isFinite(value) && value >= 1 && value < 23) &&
-    Number.isFinite(world.angle) && Array.isArray(world.tamed) && world.tamed.length <= 10 &&
-    world.tamed.every(id => Number.isInteger(id) && id >= 0 && id < 10);
+    Number.isFinite(world.angle) && Array.isArray(world.tamed) && world.tamed.length <= 40 &&
+    new Set(world.tamed).size === world.tamed.length &&
+    world.tamed.every(id => Number.isInteger(id) && id >= 0 && id < 40) &&
+    (world.rules === undefined || world.rules === 2) &&
+    (world.level === undefined || (Number.isInteger(world.level) && world.level >= 0 && world.level <= 3)) &&
+    (world.coins === undefined || (Number.isInteger(world.coins) && world.coins >= 0 && world.coins <= 10000)) &&
+    (world.sold === undefined || (Array.isArray(world.sold) && world.sold.length <= 40 &&
+      new Set(world.sold).size === world.sold.length && world.sold.every(id => world.tamed.includes(id)))) &&
+    (world.food === undefined || (Array.isArray(world.food) && world.food.length === 7 &&
+      world.food.every(count => Number.isInteger(count) && count >= 0 && count <= 1000))) &&
+    (world.armourBag === undefined || (Array.isArray(world.armourBag) && world.armourBag.length === 4 &&
+      world.armourBag.every(count => Number.isInteger(count) && count >= 0 && count <= 1000))) &&
+    (world.equipped === undefined || (world.equipped && typeof world.equipped === 'object' && !Array.isArray(world.equipped) &&
+      Object.entries(world.equipped).every(([id, gear]) => /^(0|[1-9][0-9]?)$/.test(id) &&
+        world.tamed.includes(Number(id)) && !world.sold?.includes(Number(id)) &&
+        Number.isInteger(gear) && gear >= 0 && gear < 4))) &&
+    (world.meals === undefined || (world.meals && typeof world.meals === 'object' && !Array.isArray(world.meals) &&
+      Object.entries(world.meals).every(([id, items]) => /^(0|[1-9][0-9]?)$/.test(id) &&
+        world.tamed.includes(Number(id)) && Array.isArray(items) && items.length <= 20 &&
+        items.every(item => Number.isInteger(item) && item >= 0 && item < 7))));
 }
 
-const contentTypes = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const contentTypes = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
 function serveStatic(req, res, pathname) {
   const requested = pathname === '/' ? '/index.html' : pathname;
@@ -223,7 +245,9 @@ const server = http.createServer(async (req, res) => {
     else sendJson(res, 405, { error: 'Method not allowed.' });
   } catch (error) {
     console.error(error);
-    sendJson(res, error.message === 'Request too large' ? 413 : 400, { error: error.message === 'Invalid JSON' ? error.message : 'Something went wrong.' });
+    if (error.message === 'Request too large') return sendJson(res, 413, { error: error.message });
+    if (error.message === 'Invalid JSON') return sendJson(res, 400, { error: error.message });
+    sendJson(res, 500, { error: 'The server could not complete the request. Try again shortly.' });
   }
 });
 

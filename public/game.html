@@ -17,6 +17,8 @@
         <a data-save-world data-mode="start" href="/game.html?tab=start">Start Game <small>Create a world</small></a>
         <a data-save-world data-mode="continue" href="/game.html?tab=continue">Continue Game <small>Load a world</small></a>
         <a data-save-world href="/collection.html">Sloth Collection <small>View your sloths</small></a>
+        <a data-save-world href="/host.html">Host <small>Create a PvP room</small></a>
+        <a data-save-world href="/join.html">Join <small>Enter a room code</small></a>
       </nav>
       <span id="identity">Connecting…</span>
     </header>
@@ -31,6 +33,10 @@
     </section>
     <section id="play" hidden>
       <div class="toolbar"><strong id="worldName"></strong><button id="leave">Save &amp; return</button></div>
+      <label for="level">Level</label> <select id="level"></select>
+      <p id="levelHint"></p>
+      <div id="viewport">
+      <button type="button" id="fullscreen">Full screen</button>
       <canvas id="view" width="640" height="360" tabindex="0" aria-label="First-person forest view"></canvas>
       <div class="controls">
         <button type="button" data-key="ArrowLeft" aria-label="Turn left">↶</button>
@@ -39,9 +45,19 @@
         <button type="button" data-key="ArrowRight" aria-label="Turn right">↷</button>
         <button type="button" id="tame">Tame</button>
       </div>
-      <p>WASD to move. Click the view to look with your mouse, or use the arrow keys. Aim at a nearby sloth and click or press Space. After three hits, the defeated sloth joins your collection.</p>
+      </div>
+      <p>WASD to move. Click the view to look with your mouse, or use the arrow keys. Aim at a nearby sloth and click or press Space to defeat and collect it.</p>
+      <p><strong id="coins"></strong></p>
       <h2>Sloth collection <span id="count"></span></h2>
       <ul id="collection"></ul>
+      <div id="slothStats" hidden></div>
+      <h2>Food shop</h2>
+      <div class="controls" id="packs"></div>
+      <p id="foodStock"></p>
+      <h2>Armour shop</h2>
+      <div class="controls" id="armourPacks"></div>
+      <p id="armourStock"></p>
+      <p id="gameStatus" role="status"></p>
     </section>
     <p id="status" role="status"></p>
   </main>

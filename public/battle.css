@@ -1,0 +1,23 @@
+#roster { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .55rem; }
+#roster label { display: flex; align-items: flex-start; gap: .5rem; border: 1px solid #c7d7c2; padding: .6rem; border-radius: .45rem; }
+#roster label:has(input:checked) { background: #d9eee1; }
+#roster small { display: block; color: #435b4c; }
+.battlefield {
+  position: relative; margin-bottom: .75rem; min-height: 18rem; aspect-ratio: 16 / 9;
+  overflow: hidden; border: 3px solid #547351; border-radius: .6rem;
+  background:
+    linear-gradient(90deg, #6ea6c060 0 12%, transparent 12% 88%, #bf786060 88%),
+    repeating-linear-gradient(90deg, #e0ef9b16 0 24px, transparent 24px 48px),
+    repeating-linear-gradient(0deg, #7a9d57 0 24px, #82a65f 24px 48px);
+}
+.battlefield .unit {
+  position: absolute; transform: translate(-50%, -50%); width: 2rem; height: 2rem;
+  border: 2px solid #f5f4dd; border-radius: 50%; padding: 0; color: white; font-size: .75rem;
+  box-shadow: 0 2px 3px #162b25a0; transition: left .18s linear, top .18s linear;
+}
+.battlefield .unit.mine { background: #215e85; }
+.battlefield .unit.enemy { background: #933c31; }
+.battlefield .unit.active { outline: 3px solid #ffff92; }
+.battlefield .unit.flame { box-shadow: 0 0 0 1.4rem #ff962977; }
+.battlefield .unit.guarding { box-shadow: 0 0 0 .35rem #81e3ff; }
+.battlefield .unit.stunned { outline: 3px dashed #ffd982; }

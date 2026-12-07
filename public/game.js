@@ -1,4 +1,5 @@
-import { api, guestKey, loadWorlds, slothsPerWorld, varieties } from './world-data.js';
+import { api, guestKey, loadWorlds, slothsPerWorld, varieties, levels, slothKind,
+  slothStats, statsText, unlockedLevel, packs, foods, armour, armourPacks } from './world-data.mjs';
 
 const byId = id => document.getElementById(id);
 const canvas = byId('view');
@@ -10,10 +11,20 @@ const size = 24;
 const limit = 12;
 const mode = new URLSearchParams(location.search).get('tab') === 'continue' ? 'continue' : 'start';
 const keys = new Set();
+const biomeColors = [
+  { sky: '#a6e2fc', light: '#ffe08a', ground: ['#688d40', '#719845'], canopy: ['#517e3c', '#416735'] },
+  { sky: '#b2e3ca', light: '#fff3a6', ground: ['#427757', '#498661'], canopy: ['#376d55', '#285842'] },
+  { sky: '#344874', light: '#e1e4ff', ground: ['#52627e', '#626d8d'], canopy: ['#48567a', '#3c4664'] },
+  { sky: '#f0b179', light: '#fff1be', ground: ['#a57547', '#bb8d53'], canopy: ['#a6743a', '#8c6036'] }
+];
 let user, worlds = [], active, grid, sloths, target;
 let frame = 0, last = 0, busy = false, saving = Promise.resolve();
+let selected = null, speedBonus = 0, strengthBonus = 0;
 
-function message(text) { byId('status').textContent = text; }
+function message(text) {
+  byId('status').textContent = byId('play').hidden ? text : '';
+  byId('gameStatus').textContent = byId('play').hidden ? '' : text;
+}
 
 function persist() {
   const snapshot = JSON.stringify(active);
@@ -55,6 +66,7 @@ function renderMenu() {
 }
 
 function buildWorld(seed) {
+  const first = active.level * slothsPerWorld;
   let state = seed;
   function random() {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
@@ -63,9 +75,9 @@ function buildWorld(seed) {
   grid = Array.from({ length: size }, (_, y) => Array.from({ length: size }, (_, x) => {
     if (x === 0 || y === 0 || x === size - 1 || y === size - 1) return 2;
     if (x < 7 && y < 5) return 0;
-    return random() < .12 ? 1 : 0;
+    return random() < .12 + active.level * .035 ? 1 : 0;
   }));
-  sloths = [{ id: 0, x: 4.7, y: 3.5, kind: 0, hits: 0 }];
+  sloths = [{ id: first, x: 4.7, y: 3.5, kind: slothKind(active, first), hits: 0 }];
   const open = [];
   for (let y = 2; y < size - 2; y++) {
     for (let x = 2; x < size - 2; x++) {
@@ -74,24 +86,148 @@ function buildWorld(seed) {
   }
   for (let id = 1; id < slothsPerWorld; id++) {
     const [x, y] = open.splice(Math.floor(random() * open.length), 1)[0];
-    sloths.push({ id, x: x + .5, y: y + .5, kind: id % varieties.length, hits: 0 });
+    const globalId = first + id;
+    sloths.push({ id: globalId, x: x + .5, y: y + .5, kind: slothKind(active, globalId), hits: 0 });
   }
 }
 
 function collection() {
   const list = byId('collection');
   list.replaceChildren();
-  byId('count').textContent = active.tamed.length + ' / ' + sloths.length;
-  for (const id of active.tamed) {
+  const owned = active.tamed.filter(id => !active.sold.includes(id));
+  byId('count').textContent = '(' + owned.length + ' owned · ' + active.tamed.length + ' defeated)';
+  speedBonus = 0;
+  strengthBonus = 0;
+  for (const id of owned) {
+    const stats = slothStats(active, id);
+    speedBonus = Math.max(speedBonus, Math.min(1.8, (stats.speed - 5) * .075));
+    strengthBonus = Math.max(strengthBonus, Math.min(2, Math.floor(stats.strength / 10)));
     const item = document.createElement('li');
-    item.textContent = varieties[sloths[id].kind][0];
+    item.append(action(stats.name + ' #' + (id + 1), () => { selected = id; details(); }));
     list.append(item);
   }
+  byId('coins').textContent = active.coins + ' coins';
+  const level = byId('level');
+  level.replaceChildren();
+  const unlocked = unlockedLevel(active);
+  levels.forEach(([name], index) => {
+    const option = new Option((index + 1) + '. ' + name + (index > unlocked ? ' (locked)' : ''), index);
+    option.disabled = index > unlocked;
+    level.add(option);
+  });
+  level.value = active.level;
+  const cleared = sloths.filter(sloth => active.tamed.includes(sloth.id)).length;
+  const hint = ['Defeat 4 in Canopy Camp to unlock Mossy Heights.', 'Defeat 5 in Mossy Heights to unlock Moonlit Falls.',
+    'Defeat 6 in Moonlit Falls to unlock Alfred’s Summit.', 'All levels unlocked.'];
+  byId('levelHint').textContent = cleared + ' / ' + slothsPerWorld + ' defeated here. ' + hint[unlocked];
+  renderShop('packs', 'foodStock', packs, foods, active.food, 'No food in your bag.');
+  renderShop('armourPacks', 'armourStock', armourPacks, armour, active.armourBag, 'No spare armour.');
+  details();
+}
+
+function renderShop(shopId, stockId, catalogue, items, stock, emptyText) {
+  const shop = byId(shopId);
+  shop.replaceChildren();
+  for (const [name, price, contents] of catalogue) {
+    const button = action(name + ' · ' + price + ' coins', () => {
+      if (busy || active.coins < price) return;
+      active.coins -= price;
+      for (const id of contents) stock[id]++;
+      saveUpdate('Opened ' + name + '.');
+    });
+    button.disabled = active.coins < price;
+    const listing = document.createElement('div');
+    const description = document.createElement('div');
+    description.textContent = contents.map(id => items[id][0]).join(', ');
+    listing.append(button, description);
+    shop.append(listing);
+  }
+  byId(stockId).textContent = stock.map((count, id) => count ? items[id][0] + ' × ' + count : '')
+    .filter(Boolean).join(' · ') || emptyText;
+}
+
+function action(label, callback) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = label;
+  button.addEventListener('click', callback);
+  return button;
+}
+
+function details() {
+  const panel = byId('slothStats');
+  panel.replaceChildren();
+  panel.hidden = selected === null || active.sold.includes(selected);
+  if (panel.hidden) return;
+  const id = selected;
+  const stats = slothStats(active, id);
+  const title = document.createElement('h3');
+  title.textContent = stats.name + ' #' + (id + 1);
+  const summary = document.createElement('p');
+  summary.textContent = statsText(stats);
+  const actions = document.createElement('div');
+  actions.className = 'controls';
+  const sell = action('Sell for ' + stats.value + ' coins', () => {
+    if (busy || active.sold.includes(id)) return;
+    unequip(id);
+    active.sold.push(id);
+    active.coins += stats.value;
+    selected = null;
+    saveUpdate('Sold ' + stats.name + '.');
+  });
+  actions.append(sell);
+  foods.forEach(([name, speed, strength], food) => {
+    if (!active.food[food] || stats.evolution >= 20) return;
+    actions.append(action('Feed ' + name + ' (+' + speed + ' speed, +' + strength + ' strength)', () => {
+      if (busy || !active.food[food] || active.sold.includes(id)) return;
+      active.food[food]--;
+      (active.meals[id] ||= []).push(food);
+      saveUpdate(stats.name + ' evolved.');
+    }));
+  });
+  armour.forEach(([name, speed, strength], gear) => {
+    if (!active.armourBag[gear] || active.equipped[id] === gear) return;
+    actions.append(action('Equip ' + name + ' (+' + speed + ' speed, +' + strength + ' strength)', () => {
+      if (busy || !active.armourBag[gear] || active.sold.includes(id)) return;
+      unequip(id);
+      active.armourBag[gear]--;
+      active.equipped[id] = gear;
+      saveUpdate('Equipped ' + name + '.');
+    }));
+  });
+  if (Object.hasOwn(active.equipped, id)) {
+    actions.append(action('Remove armour', () => {
+      if (busy) return;
+      unequip(id);
+      saveUpdate('Returned armour to your bag.');
+    }));
+  }
+  panel.append(title, summary, actions);
+}
+
+function unequip(id) {
+  if (!Object.hasOwn(active.equipped, id)) return;
+  active.armourBag[active.equipped[id]]++;
+  delete active.equipped[id];
+}
+
+function saveUpdate(text) {
+  collection();
+  message(text);
+  persist().catch(error => message('Save failed. ' + error.message));
 }
 
 function enter(world) {
   active = world;
-  buildWorld(world.seed);
+  active.level ??= 0;
+  active.sold ??= [];
+  active.coins ??= active.tamed.length * 8;
+  active.food ??= foods.map(() => 0);
+  active.meals ??= {};
+  active.armourBag ??= armour.map(() => 0);
+  active.equipped ??= {};
+  selected = null;
+  buildWorld((world.seed + active.level * 7919) >>> 0);
   byId('worldName').textContent = world.name;
   byId('menu').hidden = true;
   byId('play').hidden = false;
@@ -147,9 +283,10 @@ function drawSloth(sprite, color, depths) {
 }
 
 function draw() {
-  ctx.fillStyle = '#a6e2fc';
+  const palette = biomeColors[active.level];
+  ctx.fillStyle = palette.sky;
   ctx.fillRect(0, 0, width, horizon);
-  ctx.fillStyle = '#ffe08a';
+  ctx.fillStyle = palette.light;
   ctx.fillRect(width - 104, 35, 44, 44);
   const c = Math.cos(active.angle), s = Math.sin(active.angle);
   for (let row = horizon; row < height; row += 2) {
@@ -158,7 +295,7 @@ function draw() {
       const offset = (col - width / 2) / focal;
       const x = Math.floor(active.x + depth * (c - s * offset));
       const y = Math.floor(active.y + depth * (s + c * offset));
-      ctx.fillStyle = (x + y) % 2 ? '#719845' : '#688d40';
+      ctx.fillStyle = palette.ground[(x + y) & 1];
       ctx.fillRect(col, row, 4, 2);
     }
   }
@@ -170,7 +307,7 @@ function draw() {
     const scale = focal / hit.distance;
     ctx.fillStyle = hit.material === 1 ? (hit.side ? '#6d4b32' : '#89603b') : (hit.side ? '#344e39' : '#486b46');
     ctx.fillRect(col, horizon - scale * .5, 1, scale);
-    ctx.fillStyle = hit.side ? '#416735' : '#517e3c';
+    ctx.fillStyle = palette.canopy[hit.side];
     ctx.fillRect(col, horizon - scale * .8, 1, scale * .53);
   }
 
@@ -195,7 +332,7 @@ function draw() {
   if (target) {
     ctx.font = 'bold 15px system-ui';
     ctx.textAlign = 'center';
-    ctx.fillText(varieties[target.kind][0] + ' · ' + (3 - target.hits) + ' hits left', width / 2, horizon - 22);
+    ctx.fillText(varieties[target.kind][0] + ' · ' + varieties[target.kind][2], width / 2, horizon - 22);
   }
 }
 
@@ -207,19 +344,19 @@ function tick(now) {
   const forward = axis('KeyW', 'KeyS') + axis('ArrowUp', 'ArrowDown');
   const strafe = axis('KeyD', 'KeyA');
   const c = Math.cos(active.angle), s = Math.sin(active.angle);
-  const speed = dt * 3.2 / Math.max(1, Math.hypot(forward, strafe));
+  const speed = dt * (3.2 + speedBonus) / Math.max(1, Math.hypot(forward, strafe));
   move((c * forward - s * strafe) * speed, (s * forward + c * strafe) * speed);
   draw();
   frame = requestAnimationFrame(tick);
 }
 
 function tame() {
-  if (!active || !target || active.tamed.includes(target.id)) return;
-  if (++target.hits < 3) return;
+  if (busy || !active || !target || active.tamed.includes(target.id)) return;
+  target.hits += 1 + strengthBonus;
+  if (target.hits < 3 + target.kind) return;
   active.tamed.push(target.id);
-  collection();
-  message(varieties[target.kind][0] + ' sloth joined your collection!');
-  persist().catch(error => message(error.message));
+  active.coins += 8 + target.kind * 4;
+  saveUpdate(varieties[target.kind][0] + ' sloth joined your collection!');
 }
 
 byId('create').addEventListener('submit', async event => {
@@ -228,7 +365,7 @@ byId('create').addEventListener('submit', async event => {
   busy = true;
   const world = {
     id: crypto.randomUUID(), name: byId('name').value.trim() || 'Canopy Camp',
-    seed: crypto.getRandomValues(new Uint32Array(1))[0], x: 3.5, y: 3.5, angle: 0, tamed: []
+    seed: crypto.getRandomValues(new Uint32Array(1))[0], x: 3.5, y: 3.5, angle: 0, tamed: [], rules: 2
   };
   active = world;
   worlds.push(world);
@@ -282,6 +419,29 @@ document.addEventListener('mousemove', event => {
   if (active && document.pointerLockElement === canvas) active.angle += event.movementX * .003;
 });
 byId('tame').addEventListener('click', tame);
+byId('level').addEventListener('change', event => {
+  const level = Number(event.target.value);
+  if (!active || busy || level > unlockedLevel(active)) return;
+  Object.assign(active, { level, x: 3.5, y: 3.5, angle: 0 });
+  target = null;
+  buildWorld((active.seed + level * 7919) >>> 0);
+  saveUpdate('Entered ' + levels[level][0] + '.');
+  canvas.focus();
+});
+const viewport = byId('viewport');
+byId('fullscreen').addEventListener('click', async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else if (viewport.requestFullscreen) await viewport.requestFullscreen();
+    else viewport.classList.toggle('expanded');
+  } catch {
+    viewport.classList.toggle('expanded');
+  }
+  byId('fullscreen').textContent = document.fullscreenElement || viewport.classList.contains('expanded') ? 'Exit full screen' : 'Full screen';
+});
+document.addEventListener('fullscreenchange', () => {
+  byId('fullscreen').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+});
 for (const button of document.querySelectorAll('[data-key]')) {
   button.addEventListener('pointerdown', event => {
     button.setPointerCapture(event.pointerId);
