@@ -8,12 +8,19 @@
   <title>Sloths Assemble</title>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/lobby.css">
+  <link rel="stylesheet" href="/menu.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
   <main class="page-shell">
     <header class="lobby-header">
       <a class="lobby-brand" href="/">Sloths Assemble</a>
+      <nav class="lobby-menu" aria-label="Game menu">
+        <a href="/" aria-current="page">Home <small>Game lobby</small></a>
+        <a href="/game.html?tab=start">Start Game <small>Create a world</small></a>
+        <a href="/game.html?tab=continue">Continue Game <small>Load a world</small></a>
+        <a href="/collection.html">Sloth Collection <small>View your sloths</small></a>
+      </nav>
       <section class="profile" aria-label="Player profile">
         <div><span class="caption">Player profile</span><strong id="playerName">Guest</strong></div>
         <button class="lobby-button" id="accountButton" type="button">Log in or sign up</button>

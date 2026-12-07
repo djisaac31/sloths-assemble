@@ -1,0 +1,32 @@
+.lobby-menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.lobby-menu a {
+  display: grid;
+  align-content: center;
+  gap: .2rem;
+  width: 7.6rem;
+  min-height: 4.65rem;
+  padding: .45rem .55rem;
+  border: 1px solid #c8d5c6;
+  border-radius: .5rem;
+  background: #fffef9;
+  color: #23332a;
+  text-align: center;
+  text-decoration: none;
+  font-weight: 800;
+  line-height: 1.15;
+}
+.lobby-menu a:hover { background: #edf5e6; }
+.lobby-menu a[aria-current="page"] {
+  background: #dbefe6;
+  border-color: #3e7464;
+  box-shadow: inset 0 0 0 1px #3e7464;
+}
+.lobby-menu small { color: #455e51; font-size: .875rem; font-weight: 500; }
+@media (max-width: 37rem) {
+  .lobby-menu { width: 100%; }
+  .lobby-menu a { flex: 1 1 6rem; }
+}

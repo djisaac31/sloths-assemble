@@ -2,6 +2,12 @@
 
 A responsive game homepage with a cartoon sloth, account creation, login, and persistent account storage.
 
+## Play
+
+Select **Play** on the homepage. Name a world and choose **Start Game**, or choose a world under **Continue Game**. You can have up to 12 separate worlds. Account saves are stored on the server. Guest saves stay in the current browser.
+
+Use WASD to walk and the mouse or arrow keys to turn. Aim at a nearby sloth and click or press Space. After three hits, it joins your collection. Use **Save & return** to keep your current position and return to the world list.
+
 ## Run locally
 
 1. Install Node.js 20 or newer.

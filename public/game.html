@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Play | Sloths Assemble</title>
+  <link rel="stylesheet" href="/game.css">
+  <link rel="stylesheet" href="/menu.css">
+  <script type="module" src="/game.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <strong>Sloths Assemble</strong>
+      <nav class="lobby-menu" aria-label="Game menu">
+        <a data-save-world href="/">Home <small>Game lobby</small></a>
+        <a data-save-world data-mode="start" href="/game.html?tab=start">Start Game <small>Create a world</small></a>
+        <a data-save-world data-mode="continue" href="/game.html?tab=continue">Continue Game <small>Load a world</small></a>
+        <a data-save-world href="/collection.html">Sloth Collection <small>View your sloths</small></a>
+      </nav>
+      <span id="identity">Connecting…</span>
+    </header>
+    <section id="menu">
+      <h1 id="modeTitle">Start Game</h1>
+      <form id="create">
+        <label for="name">World name</label>
+        <input id="name" maxlength="32" placeholder="Canopy Camp">
+        <button>Start Game</button>
+      </form>
+      <div id="worlds"></div>
+    </section>
+    <section id="play" hidden>
+      <div class="toolbar"><strong id="worldName"></strong><button id="leave">Save &amp; return</button></div>
+      <canvas id="view" width="640" height="360" tabindex="0" aria-label="First-person forest view"></canvas>
+      <div class="controls">
+        <button type="button" data-key="ArrowLeft" aria-label="Turn left">↶</button>
+        <button type="button" data-key="KeyW" aria-label="Walk forward">↑</button>
+        <button type="button" data-key="KeyS" aria-label="Walk backwards">↓</button>
+        <button type="button" data-key="ArrowRight" aria-label="Turn right">↷</button>
+        <button type="button" id="tame">Tame</button>
+      </div>
+      <p>WASD to move. Click the view to look with your mouse, or use the arrow keys. Aim at a nearby sloth and click or press Space. After three hits, the defeated sloth joins your collection.</p>
+      <h2>Sloth collection <span id="count"></span></h2>
+      <ul id="collection"></ul>
+    </section>
+    <p id="status" role="status"></p>
+  </main>
+</body>
+</html>

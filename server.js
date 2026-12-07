@@ -124,6 +124,30 @@ async function handleApi(req, res, pathname) {
     return sendJson(res, 200, { user: session ? { username: session.username } : null });
   }
 
+  if (pathname === '/api/worlds') {
+    const session = sessionFromRequest(req);
+    if (!session) return sendJson(res, 401, { error: 'Log in again to access your worlds.' });
+    if (req.method === 'GET') {
+      const user = readUsers().find(item => item.id === session.userId);
+      return sendJson(res, 200, { worlds: user?.worlds || [] });
+    }
+    if (req.method === 'PUT') {
+      if (!allowedOrigin(req)) return sendJson(res, 403, { error: 'Request blocked.' });
+      const world = await readBody(req);
+      if (!validWorld(world)) return sendJson(res, 400, { error: 'Invalid world save.' });
+      const users = readUsers();
+      const user = users.find(item => item.id === session.userId);
+      if (!user) return sendJson(res, 401, { error: 'Log in again to save.' });
+      const worlds = user.worlds ||= [];
+      const index = worlds.findIndex(item => item.id === world.id);
+      if (index < 0 && worlds.length >= 12) return sendJson(res, 409, { error: 'World limit reached.' });
+      if (index < 0) worlds.push(world);
+      else worlds[index] = world;
+      writeUsers(users);
+      return sendJson(res, 200, { ok: true });
+    }
+  }
+
   if (req.method === 'POST' && (!allowedOrigin(req) || rateLimited(req))) {
     return sendJson(res, allowedOrigin(req) ? 429 : 403, { error: allowedOrigin(req) ? 'Too many attempts. Try again in a minute.' : 'Request blocked.' });
   }
@@ -161,6 +185,15 @@ async function handleApi(req, res, pathname) {
   }
 
   sendJson(res, 404, { error: 'Not found.' });
+}
+
+function validWorld(world) {
+  return world && typeof world.id === 'string' && /^[a-f0-9-]{36}$/.test(world.id) &&
+    typeof world.name === 'string' && world.name.trim().length > 0 && world.name.length <= 32 &&
+    Number.isInteger(world.seed) && world.seed >= 0 && world.seed <= 0xffffffff &&
+    [world.x, world.y].every(value => Number.isFinite(value) && value >= 1 && value < 23) &&
+    Number.isFinite(world.angle) && Array.isArray(world.tamed) && world.tamed.length <= 10 &&
+    world.tamed.every(id => Number.isInteger(id) && id >= 0 && id < 10);
 }
 
 const contentTypes = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml' };

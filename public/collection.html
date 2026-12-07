@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sloth Collection | Sloths Assemble</title>
+  <link rel="stylesheet" href="/game.css">
+  <link rel="stylesheet" href="/menu.css">
+  <script type="module" src="/collection.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <strong>Sloths Assemble</strong>
+      <nav class="lobby-menu" aria-label="Game menu">
+        <a href="/">Home <small>Game lobby</small></a>
+        <a href="/game.html?tab=start">Start Game <small>Create a world</small></a>
+        <a href="/game.html?tab=continue">Continue Game <small>Load a world</small></a>
+        <a href="/collection.html" aria-current="page">Sloth Collection <small>View your sloths</small></a>
+      </nav>
+      <span id="identity"></span>
+    </header>
+    <section>
+      <h1>Sloth Collection</h1>
+      <p>Every sloth you defeat joins your collection.</p>
+      <p id="status" role="status">Loading your collection…</p>
+      <div id="results" hidden>
+        <dl id="totals" class="stats"></dl>
+        <h2>By variety</h2>
+        <ul id="varieties" class="stats"></ul>
+        <h2>By world</h2>
+        <ul id="worldCounts" class="stats"></ul>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
