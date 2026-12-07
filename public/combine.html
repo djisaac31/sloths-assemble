@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Combine | Sloths Assemble</title>
+  <link rel="stylesheet" href="/game.css">
+  <link rel="stylesheet" href="/menu.css">
+  <link rel="stylesheet" href="/shop.css?v=17">
+  <link rel="stylesheet" href="/battle.css?v=14">
+  <script type="module" src="/combine.js?v=30"></script>
+</head>
+<body>
+  <main class="shop">
+    <header>
+      <strong>Sloths Assemble</strong>
+      <nav class="lobby-menu" aria-label="Game menu">
+        <a href="/">Home</a>
+        <a href="/collection.html?v=13">Sloth Dex</a>
+        <a href="/shop.html?v=19">Battle Shop</a>
+        <a href="/combine.html" aria-current="page">Combine</a>
+        <a href="/host.html?v=19">Host</a>
+        <a href="/join.html?v=19">Join</a>
+      </nav>
+    </header>
+    <section>
+      <h1>Combine</h1>
+      <p>Save a squad for PvP, or use food from your bag to upgrade an owned sloth.</p>
+      <p id="combineStatus" role="status">Loading your saved worlds…</p>
+      <p id="emptyCombine" hidden><a href="/game.html?tab=start&amp;v=15">Create a world to collect sloths.</a></p>
+      <div id="combineContent" hidden>
+        <div class="shop-toolbar">
+          <label for="combineWorld">Saved world <select id="combineWorld"></select></label>
+          <a href="/shop.html?v=19">Buy Food Packs</a>
+        </div>
+        <h2>Fuse Sloth Species</h2>
+        <p>Only wild sloths can be parents. Their armour returns to your bag, and their food boosts are used up. Each recipe can be made once per world.</p>
+        <div class="shop-packs" id="fusionRecipes"></div>
+        <div class="shop-layout">
+          <div>
+            <h2>Combine Sloths</h2>
+            <p>Pick 2–10 sloths. A saved squad fills one battle slot.</p>
+            <form id="squadForm">
+              <label for="squadName">Squad name</label>
+              <input id="squadName" maxlength="32" required>
+              <button id="saveSquad">Save Squad</button>
+            </form>
+            <p id="pickCount"></p>
+            <div id="roster"></div>
+            <h3>Saved Squads</h3>
+            <ul id="savedSquads"></ul>
+          </div>
+          <aside class="workbench" aria-labelledby="feedTitle">
+            <h2 id="feedTitle">Combine Food with a Sloth</h2>
+            <label for="feedSloth">Owned sloth</label>
+            <select id="feedSloth"></select>
+            <p id="feedStats"></p>
+            <label for="feedFood">Food in your bag</label>
+            <select id="feedFood"></select>
+            <p id="foodEffect"></p>
+            <button type="button" id="feedButton">Combine Food</button>
+          </aside>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

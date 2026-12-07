@@ -1,4 +1,7 @@
-import { countDefeats, loadWorlds, levels, slothKind, slothStats, slothsPerWorld, varieties } from './world-data.mjs?v=13';
+import { api, countDefeats, fusionRecipes, loadWorlds, levels, ownsSloth, rarityOrder, slothKind, slothStats,
+  spawnTables, totalWildEncounters, validSlothId, varieties, wildIds } from './world-data.mjs?v=30';
+import { journalProgress } from './journal.mjs?v=30';
+import { dexMatches } from './dex-search.mjs?v=30';
 
 const byId = id => document.getElementById(id);
 const make = (tag, text) => {
@@ -6,9 +9,14 @@ const make = (tag, text) => {
   if (text !== undefined) element.textContent = text;
   return element;
 };
-const tierColors = ['#b2c1ad', '#85d88a', '#71b9f1', '#bd99f1', '#ffbc68', '#79e2d9', '#ff8aa3', '#ffe682'];
+const tierColors = ['#b2c1ad', '#85d88a', '#71b9f1', '#bd99f1', '#b7a3ff', '#ffbc68',
+  '#79e2d9', '#ff8aa3', '#efa9d0', '#ffb379', '#ffe682'];
+const rarities = rarityOrder;
+const color = kind => tierColors[rarities.indexOf(varieties[kind][2])];
 let selected = 0;
 let records = null;
+let journalPin = null, journalUser, journalWorlds = [], journalReady = false, journalBusy = false;
+const journalKey = 'sloths-assemble-journal-v1';
 const cards = [];
 
 function portrait(canvas, kind, visible) {
@@ -43,12 +51,20 @@ function portrait(canvas, kind, visible) {
   fill('#64453a', 22, 21, 4, 3);
   fill('#64453a', 21, 26, 6, 1);
   for (const x of [7, 10, 13, 34, 37, 40]) fill('#eed1a3', x, 30, 1, 4);
-  if (kind >= 6) {
-    fill(tierColors[kind], 16, 5, 16, 5);
-    for (const x of [16, 23, 30]) fill(tierColors[kind], x, 2, 2, 4);
+  if (kind === 30) {
+    fill('#f0d762', 18, 8, 5, 4);
+    fill('#eb7775', 23, 8, 5, 4);
+    fill('#8bf2b2', 28, 8, 4, 4);
+  }
+  if ([8, 16].includes(kind)) {
+    fill('#fff2b0', 22, 3, 5, 7);
+    fill('#fff2b0', 24, 0, 3, 4);
+  } else if ([6, 7, 18].includes(kind)) {
+    fill(color(kind), 16, 5, 16, 5);
+    for (const x of [16, 23, 30]) fill(color(kind), x, 2, 2, 4);
   } else if (kind >= 2) {
-    fill(tierColors[kind], 19, 7, 10, 3);
-    fill(tierColors[kind], 23, 4, 3, 3);
+    fill(color(kind), 19, 7, 10, 3);
+    fill(color(kind), 23, 4, 3, 3);
   }
 }
 
@@ -59,24 +75,38 @@ function fact(label, value) {
 }
 
 function render() {
+  const matches = dexMatches(byId('dexQuery').value, byId('rarityFilter').value);
+  const visible = new Set(matches);
+  if (matches.length && !visible.has(selected)) selected = matches[0];
   cards.forEach(({ button, icon, count }, kind) => {
+    button.hidden = !visible.has(kind);
+    if (button.hidden) return;
     const record = records?.[kind];
     button.setAttribute('aria-pressed', String(kind === selected));
-    count.textContent = !record ? 'View entry' : record.defeated ? record.owned.length + ' owned' : 'Undiscovered';
+    count.textContent = record?.defeated ? record.owned.length + ' owned' : 'Undiscovered';
     portrait(icon, kind, Boolean(record?.defeated));
   });
+  for (const grid of sections.values()) grid.parentElement.hidden = [...grid.children].every(card => card.hidden);
+  byId('dexMatches').textContent = matches.length ? matches.length + ' matching species' : 'No sloths match this search.';
+  byId('inspector').hidden = !matches.length;
+  if (!matches.length) return;
   const [name, , rarity] = varieties[selected];
   const record = records?.[selected];
   const seen = Boolean(record?.defeated);
-  byId('inspector').style.setProperty('--tier', tierColors[selected]);
+  byId('inspector').style.setProperty('--tier', color(selected));
   byId('speciesRarity').textContent = rarity;
   byId('speciesName').textContent = seen ? name : 'Undiscovered sloth';
-  byId('speciesCount').textContent = record ? record.defeated + ' defeated · ' + record.owned.length + ' owned' : 'Collection progress unavailable';
-  const habitats = levels.filter(([, slots]) => slots.includes(selected)).map(([biome]) => biome);
+  const recipe = fusionRecipes.find(entry => entry.kind === selected);
+  byId('speciesCount').textContent = record ? record.defeated + (recipe ? ' fused · ' : ' defeated · ') + record.owned.length + ' owned' : 'Collection progress unavailable';
+  const habitats = levels.filter((_, level) => wildIds(level).some(id => slothKind({ rules: 2 }, id) === selected) ||
+    spawnTables[level].some(([kind]) => kind === selected)).map(([biome]) => biome);
   const sample = record?.sample;
-  const facts = [fact('Habitat', habitats.join(', '))];
+  const facts = recipe ? [fact('Fusion recipe', recipe.parents.map(kind => varieties[kind][0]).join(' + '))] :
+    [fact('Habitat', habitats.join(', '))];
   if (sample) facts.push(fact('Species ability', sample.ability));
   byId('speciesFacts').replaceChildren(...facts);
+  byId('pinGoal').textContent = journalPin === selected ? 'Pinned to Journal' : 'Pin to Journal';
+  byId('pinGoal').disabled = !journalReady || journalBusy || journalPin === selected;
   portrait(byId('portrait'), selected, seen);
   const owned = byId('ownedSloths');
   owned.replaceChildren();
@@ -88,42 +118,88 @@ function render() {
   }
 }
 
-varieties.forEach(([, , rarity], kind) => {
+function renderJournal() {
+  const entry = journalPin === null ? null : journalProgress(journalWorlds, journalPin);
+  byId('journalTitle').textContent = entry ? entry.title + (entry.found ? ' · Complete' : '') : 'Choose a Dex entry to pin a goal.';
+  byId('journalTasks').replaceChildren(...(entry?.tasks || []).map(task =>
+    make('li', (task.done ? '✓ ' : '○ ') + task.label + (!task.done && task.location ? ' · ' + task.location : ''))));
+  byId('journalLocation').textContent = entry?.location || '';
+  byId('unpinGoal').hidden = !entry;
+  byId('unpinGoal').disabled = journalBusy;
+}
+
+async function setPin(pin) {
+  if (!journalReady || journalBusy) return;
+  journalBusy = true;
+  render();
+  renderJournal();
+  try {
+    if (journalUser) await api('/api/journal', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin }) });
+    else localStorage.setItem(journalKey, JSON.stringify(pin));
+    journalPin = pin;
+    byId('journalStatus').textContent = '';
+  } catch (error) {
+    byId('journalStatus').textContent = error.message;
+  } finally {
+    journalBusy = false;
+    render();
+    renderJournal();
+  }
+}
+
+byId('pinGoal').addEventListener('click', () => setPin(selected));
+byId('unpinGoal').addEventListener('click', () => setPin(null));
+
+const sections = new Map(rarities.map(rarity => {
+  const section = make('div');
+  const heading = make('h2', rarity);
+  const grid = make('div');
+  grid.className = 'rarity-grid';
+  section.append(heading, grid);
+  byId('rarities').append(section);
+  return [rarity, grid];
+}));
+varieties.forEach(([name, , rarity], kind) => {
   const button = make('button');
   button.type = 'button';
   button.className = 'rarity-card';
-  button.style.setProperty('--tier', tierColors[kind]);
+  button.style.setProperty('--tier', color(kind));
   const icon = make('canvas');
   icon.width = 48;
   icon.height = 40;
   icon.setAttribute('aria-hidden', 'true');
-  const label = make('span', rarity);
+  const label = make('span', name);
   const count = make('small');
   label.append(count);
   button.append(icon, label);
   button.addEventListener('click', () => { selected = kind; render(); });
   cards.push({ button, icon, count });
-  byId('rarities').append(button);
+  sections.get(rarity).append(button);
 });
+for (const rarity of rarities) byId('rarityFilter').add(new Option(rarity, rarity));
+byId('dexQuery').addEventListener('input', render);
+byId('rarityFilter').addEventListener('change', render);
 render();
 
 try {
   const { user, worlds } = await loadWorlds();
+  journalUser = user;
+  journalWorlds = worlds;
   byId('identity').textContent = user ? user.username : 'Guest · this browser';
   records = varieties.map(() => ({ defeated: 0, owned: [] }));
   let total = 0;
-  const capacity = levels.length * slothsPerWorld;
+  const capacity = totalWildEncounters;
   for (const world of worlds) {
     const counts = countDefeats(world);
     total += counts.total;
     byId('worldCounts').append(make('li', world.name + ' · ' + counts.total + ' defeated · ' + (capacity - counts.total) + ' remaining'));
     for (const id of new Set(world.tamed)) {
-      if (!Number.isInteger(id) || id < 0 || id >= capacity) continue;
+      if (!validSlothId(id)) continue;
       const record = records[slothKind(world, id)];
       const stats = slothStats(world, id);
       record.defeated++;
       record.sample = stats;
-      if (!world.sold?.includes(id)) record.owned.push({ id, world, stats });
+      if (ownsSloth(world, id)) record.owned.push({ id, world, stats });
     }
   }
   byId('discovered').textContent = records.filter(record => record.defeated).length + ' / ' + varieties.length;
@@ -132,6 +208,15 @@ try {
     fact('Sloths remaining', worlds.length * capacity - total), fact('Worlds', worlds.length));
   byId('status').textContent = worlds.length ? '' : 'Start a world to discover sloths.';
   render();
+  try {
+    const pin = user ? (await api('/api/journal')).pin : JSON.parse(localStorage.getItem(journalKey) || 'null');
+    journalPin = Number.isInteger(pin) && varieties[pin] ? pin : null;
+    journalReady = true;
+    renderJournal();
+    render();
+  } catch (error) {
+    byId('journalStatus').textContent = 'Could not load your journal. ' + error.message;
+  }
 } catch (error) {
   byId('status').textContent = 'Could not load your saved collection. ' + error.message;
 }

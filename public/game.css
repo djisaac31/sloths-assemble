@@ -18,6 +18,17 @@ form[hidden] { display: none; }
 #worlds .slot small { display: block; color: #42604c; font-size: .9rem; }
 .empty-worlds { padding: 1.1rem; background: #e5efd9; border: 1px solid #bacfb0; border-radius: .6rem; }
 .empty-worlds h2 { margin: 0; }
+.explore-health { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; background: #e5efd9; border-radius: .45rem; padding: .5rem .75rem; }
+.explore-health progress { accent-color: #b9484b; }
+.explore-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-top: .5rem; }
+.explore-tools strong { display: block; font-size: .9rem; }
+.explore-tools progress { accent-color: #367768; max-width: 6rem; }
+.explore-tools button[aria-pressed="true"] { outline: 2px solid #e3c36c; }
+.explore-view { position: relative; }
+#minimap { position: absolute; inset: .5rem .5rem auto auto; width: clamp(4.5rem, 18%, 9rem); border: 2px solid #eef5dd; border-radius: .4rem; pointer-events: none; }
+#viewport:fullscreen .explore-view { min-height: 0; }
+#viewport:fullscreen .explore-view #view, #viewport.expanded .explore-view #view { max-height: 65vh; }
+#viewport:fullscreen .explore-tools, #viewport.expanded .explore-tools { color: #eef5dd; }
 .empty-worlds a { display: inline-block; padding: .55rem .85rem; background: #244635; color: white; border-radius: .45rem; font-weight: 750; text-decoration: none; }
 #view { width: 100%; display: block; margin: .75rem 0; border-radius: .5rem; background: #a7e6ff; image-rendering: pixelated; }
 .controls button { min-width: 2.8rem; touch-action: none; user-select: none; }

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Practice | Sloths Assemble</title>
+  <link rel="stylesheet" href="/game.css">
+  <link rel="stylesheet" href="/menu.css">
+  <script type="module" src="/battle.js?v=30"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <strong>Sloths Assemble</strong>
+      <nav class="lobby-menu" aria-label="Battle menu">
+        <a href="/">Home</a><a href="/host.html">Host</a><a href="/join.html">Join</a>
+        <a href="/practice.html" aria-current="page">AI Practice</a>
+      </nav>
+    </header>
+    <section>
+      <h1>AI Practice</h1>
+      <p>Take your collected sloths into a private treehouse battle.</p>
+      <form id="roomForm" data-action="practice">
+        <label for="difficulty">Difficulty</label>
+        <select id="difficulty">
+          <option value="easy">Easy · slower attacks</option>
+          <option value="normal" selected>Normal · contests the lookout</option>
+          <option value="hard">Hard · siege, defense, and abilities</option>
+        </select>
+        <label for="roomValue">Battle slots</label>
+        <input id="roomValue" type="number" min="1" max="10" value="4" required>
+        <button>Choose Sloths</button>
+      </form>
+      <p id="battleStatus" role="status"></p>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,118 @@
+import { armour, armourPacks, foods, packs, slothStats, slothKind, ownsSloth, fusionRecipes, isWildId } from './world-data.mjs?v=30';
+
+export function prepareShop(world) {
+  world.sold ??= [];
+  world.coins ??= world.tamed.length * 8;
+  world.food = foods.map((_, index) => world.food?.[index] ?? 0);
+  world.meals ??= {};
+  world.armourBag ??= armour.map(() => 0);
+  world.equipped ??= {};
+  world.squads ??= [];
+  world.fusions ??= {};
+  return world;
+}
+
+export const bonusChance = .2;
+
+export function foodDrop(tiers, random) {
+  let roll = Math.floor(random() * 10_000);
+  for (const [rarity, odds, items] of tiers) {
+    const weight = Math.round(odds * 100);
+    if (roll < weight) return { rarity, item: items[Math.floor(random() * items.length)] };
+    roll -= weight;
+  }
+  throw new Error('Invalid pack odds.');
+}
+
+export function shopOrder(world, order, random = Math.random) {
+  if (order.type === 'fuse') {
+    const recipe = fusionRecipes.find(entry => entry.id === order.recipe);
+    const parents = order.parents;
+    if (!recipe || world.tamed.includes(recipe.id) || !Array.isArray(parents) ||
+        parents.length !== 2 || parents[0] === parents[1] ||
+        !parents.every((id, index) => isWildId(id) && ownsSloth(world, id) && slothKind(world, id) === recipe.parents[index])) {
+      throw new Error('Choose two eligible parents. Each hybrid can be created once per world.');
+    }
+    for (const id of parents) {
+      if (!Object.hasOwn(world.equipped, id)) continue;
+      world.armourBag[world.equipped[id]]++;
+      delete world.equipped[id];
+    }
+    world.fusions[recipe.id] = [...parents];
+    world.tamed.push(recipe.id);
+    world.squads = world.squads.map(squad => ({ ...squad, members: squad.members.filter(id => !parents.includes(id)) }))
+      .filter(squad => squad.members.length >= 2);
+    return 'Created ' + slothStats(world, recipe.id).name + '!';
+  }
+  if (order.type === 'squad') {
+    const name = order.name.trim();
+    const members = [...new Set(order.members)];
+    if (!name || name.length > 32) throw new Error('Enter a squad name with up to 32 characters.');
+    if (world.squads.length >= 10) throw new Error('This world already has 10 saved squads.');
+    if (members.length < 2 || members.length > 10 || members.some(id => !ownsSloth(world, id))) {
+      throw new Error('Choose 2–10 different owned sloths.');
+    }
+    world.squads.push({ id: order.squadId, name, members });
+    return 'Saved ' + name + '.';
+  }
+  if (order.type === 'removeSquad') {
+    world.squads = world.squads.filter(squad => squad.id !== order.squadId);
+    return 'Removed the saved squad.';
+  }
+  if (order.type === 'buy') {
+    const listing = (order.armour ? armourPacks : packs)[order.item];
+    if (!listing) throw new Error('Choose a pack.');
+    const [name, price, contents] = listing;
+    if (world.coins < price) throw new Error('You need more coins.');
+    if (!order.armour) {
+      const { rarity, item } = foodDrop(contents, random);
+      world.coins -= price;
+      world.food[item]++;
+      return { name, items: [foods[item][0]], rarity, bonus: null };
+    }
+    world.coins -= price;
+    const stock = world.armourBag;
+    for (const item of contents) stock[item]++;
+    const bonusOptions = [...new Set(contents)];
+    const bonus = random() < bonusChance ? bonusOptions[Math.floor(random() * bonusOptions.length)] : null;
+    if (bonus !== null) stock[bonus]++;
+    return {
+      name, items: contents.map(item => armour[item][0]),
+      bonus: bonus === null ? null : armour[bonus][0]
+    };
+  }
+  const { id, item } = order;
+  if (!ownsSloth(world, id)) throw new Error('Choose an owned sloth.');
+  const stats = slothStats(world, id);
+  function removeArmour() {
+    if (!Object.hasOwn(world.equipped, id)) return;
+    world.armourBag[world.equipped[id]]++;
+    delete world.equipped[id];
+  }
+  if (order.type === 'feed') {
+    if (!foods[item] || !world.food[item] || stats.evolution >= 20) throw new Error('That food cannot be used.');
+    world.food[item]--;
+    (world.meals[id] ||= []).push(item);
+    return stats.name + ' evolved.';
+  }
+  if (order.type === 'equip') {
+    if (!armour[item] || !world.armourBag[item] || world.equipped[id] === item) throw new Error('That armour is unavailable.');
+    removeArmour();
+    world.armourBag[item]--;
+    world.equipped[id] = item;
+    return 'Equipped ' + armour[item][0] + ' on ' + stats.name + '.';
+  }
+  if (order.type === 'remove') {
+    removeArmour();
+    return 'Returned armour to your bag.';
+  }
+  if (order.type === 'sell') {
+    removeArmour();
+    world.sold.push(id);
+    world.squads = world.squads.map(squad => ({ ...squad, members: squad.members.filter(member => member !== id) }))
+      .filter(squad => squad.members.length >= 2);
+    world.coins += stats.value;
+    return 'Sold ' + stats.name + ' for ' + stats.value + ' coins.';
+  }
+  throw new Error('Choose a shop action.');
+}

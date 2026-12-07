@@ -3,12 +3,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { battleApi } = require('./battle-server');
+const { resolveLineup } = require('./lineups');
+const { dataDirectory, writeJson } = require('./storage');
+const { leaderboardStore } = require('./leaderboard');
+const worldData = import('./public/world-data.mjs');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const DATA_DIR = dataDirectory(process.env, path.join(__dirname, 'data'));
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
+const leaderboard = leaderboardStore(DATA_DIR);
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7;
@@ -16,7 +21,7 @@ const sessions = new Map();
 const attempts = new Map();
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
-if (!fs.existsSync(USERS_FILE)) fs.writeFileSync(USERS_FILE, '[]\n', { mode: 0o600 });
+if (!fs.existsSync(USERS_FILE)) writeJson(USERS_FILE, []);
 
 function sendJson(res, status, value) {
   const body = JSON.stringify(value);
@@ -48,9 +53,7 @@ function readUsers() {
 }
 
 function writeUsers(users) {
-  const tempFile = `${USERS_FILE}.tmp`;
-  fs.writeFileSync(tempFile, `${JSON.stringify(users, null, 2)}\n`, { mode: 0o600 });
-  fs.renameSync(tempFile, USERS_FILE);
+  writeJson(USERS_FILE, users);
 }
 
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
@@ -119,7 +122,63 @@ function rateLimited(req) {
 
 async function handleApi(req, res, pathname) {
   if (pathname.startsWith('/api/battle/')) {
-    return battleApi({ req, res, pathname, session: sessionFromRequest(req), sendJson, readBody, readUsers, allowedOrigin });
+    return battleApi({ req, res, pathname, session: sessionFromRequest(req), sendJson, readBody, readUsers, allowedOrigin, recordResult: leaderboard.record });
+  }
+  if (pathname === '/api/leaderboard' && req.method === 'GET') return sendJson(res, 200, leaderboard.rankings());
+  if (pathname === '/api/lineups') {
+    const session = sessionFromRequest(req);
+    if (!session) return sendJson(res, 401, { error: 'Log in to use saved lineups.' });
+    if (req.method === 'GET') {
+      const user = readUsers().find(item => item.id === session.userId);
+      return sendJson(res, 200, { lineups: user?.lineups || [] });
+    }
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed.' });
+    if (!allowedOrigin(req)) return sendJson(res, 403, { error: 'Request blocked.' });
+    const body = await readBody(req);
+    const name = typeof body?.name === 'string' ? body.name.trim() : '';
+    if (!name || name.length > 32) return sendJson(res, 400, { error: 'Enter a lineup name up to 32 characters.' });
+    const data = await worldData;
+    const users = readUsers();
+    const user = users.find(item => item.id === session.userId);
+    if (!user) return sendJson(res, 401, { error: 'Log in to save your lineup.' });
+    const lineups = user.lineups ||= [];
+    const index = lineups.findIndex(entry => entry.name.toLowerCase() === name.toLowerCase());
+    if (body.action === 'remove') {
+      if (index >= 0) lineups.splice(index, 1);
+    } else {
+      const lineup = resolveLineup(body.groups, user.worlds || [], 10, data);
+      if (!lineup) return sendJson(res, 400, { error: 'Choose different sloths you currently own.' });
+      if (index < 0 && lineups.length >= 6) return sendJson(res, 409, { error: 'You can save up to six lineups.' });
+      const entry = { name, groups: lineup.map(group => group.map(sloth => sloth.pick)) };
+      if (index < 0) lineups.push(entry);
+      else lineups[index] = entry;
+    }
+    writeUsers(users);
+    return sendJson(res, 200, { lineups });
+  }
+  if (pathname === '/api/journal') {
+    const session = sessionFromRequest(req);
+    if (!session) return sendJson(res, 401, { error: 'Log in again to sync your journal.' });
+    if (req.method === 'GET') {
+      const user = readUsers().find(item => item.id === session.userId);
+      return sendJson(res, 200, { pin: user?.journalPin ?? null });
+    }
+    if (req.method === 'PUT') {
+      if (!allowedOrigin(req)) return sendJson(res, 403, { error: 'Request blocked.' });
+      const body = await readBody(req);
+      const pin = body?.pin;
+      const { varieties } = await worldData;
+      if (pin !== null && (!Number.isInteger(pin) || pin < 0 || pin >= varieties.length)) {
+        return sendJson(res, 400, { error: 'Choose a valid Dex entry.' });
+      }
+      const users = readUsers();
+      const user = users.find(item => item.id === session.userId);
+      if (!user) return sendJson(res, 401, { error: 'Log in again to sync your journal.' });
+      user.journalPin = pin;
+      writeUsers(users);
+      return sendJson(res, 200, { pin });
+    }
+    return sendJson(res, 405, { error: 'Method not allowed.' });
   }
   if (pathname === '/api/health' && req.method === 'GET') return sendJson(res, 200, { ok: true });
 
@@ -138,7 +197,7 @@ async function handleApi(req, res, pathname) {
     if (req.method === 'PUT') {
       if (!allowedOrigin(req)) return sendJson(res, 403, { error: 'Request blocked.' });
       const world = await readBody(req);
-      if (!validWorld(world)) return sendJson(res, 400, { error: 'Invalid world save.' });
+      if (!validWorld(world, await worldData)) return sendJson(res, 400, { error: 'Invalid world save.' });
       const users = readUsers();
       const user = users.find(item => item.id === session.userId);
       if (!user) return sendJson(res, 401, { error: 'Log in again to save.' });
@@ -191,20 +250,26 @@ async function handleApi(req, res, pathname) {
   sendJson(res, 404, { error: 'Not found.' });
 }
 
-function validWorld(world) {
+function validWorld(world, catalogue) {
+  const capacity = catalogue.totalWildEncounters + catalogue.fusionRecipes.length;
   return world && typeof world.id === 'string' && /^[a-f0-9-]{36}$/.test(world.id) &&
     typeof world.name === 'string' && world.name.trim().length > 0 && world.name.length <= 32 &&
     Number.isInteger(world.seed) && world.seed >= 0 && world.seed <= 0xffffffff &&
     [world.x, world.y].every(value => Number.isFinite(value) && value >= 1 && value < 23) &&
-    Number.isFinite(world.angle) && Array.isArray(world.tamed) && world.tamed.length <= 40 &&
+    Number.isFinite(world.angle) && (world.health === undefined ||
+      (Number.isInteger(world.health) && world.health >= 1 && world.health <= 100)) &&
+    Array.isArray(world.tamed) && world.tamed.length <= capacity &&
     new Set(world.tamed).size === world.tamed.length &&
-    world.tamed.every(id => Number.isInteger(id) && id >= 0 && id < 40) &&
-    (world.rules === undefined || world.rules === 2) &&
+    (world.rolls === undefined || (Array.isArray(world.rolls) && world.rolls.length === catalogue.levels.length &&
+      world.rolls.every(used => Number.isInteger(used) && used >= 0 && used <= catalogue.rollsPerBiome))) &&
+    world.tamed.every(id => catalogue.validSlothId(id) && catalogue.worldHasRolled(world, id)) &&
+    (world.rules === undefined || [2, 3, 4, 5].includes(world.rules)) &&
     (world.level === undefined || (Number.isInteger(world.level) && world.level >= 0 && world.level <= 3)) &&
     (world.coins === undefined || (Number.isInteger(world.coins) && world.coins >= 0 && world.coins <= 10000)) &&
-    (world.sold === undefined || (Array.isArray(world.sold) && world.sold.length <= 40 &&
+    (!(world.rules >= 3) || (world.level ?? 0) <= catalogue.unlockedLevel(world)) &&
+    (world.sold === undefined || (Array.isArray(world.sold) && world.sold.length <= capacity &&
       new Set(world.sold).size === world.sold.length && world.sold.every(id => world.tamed.includes(id)))) &&
-    (world.food === undefined || (Array.isArray(world.food) && world.food.length === 7 &&
+    (world.food === undefined || (Array.isArray(world.food) && [7, 18].includes(world.food.length) &&
       world.food.every(count => Number.isInteger(count) && count >= 0 && count <= 1000))) &&
     (world.armourBag === undefined || (Array.isArray(world.armourBag) && world.armourBag.length === 4 &&
       world.armourBag.every(count => Number.isInteger(count) && count >= 0 && count <= 1000))) &&
@@ -215,7 +280,33 @@ function validWorld(world) {
     (world.meals === undefined || (world.meals && typeof world.meals === 'object' && !Array.isArray(world.meals) &&
       Object.entries(world.meals).every(([id, items]) => /^(0|[1-9][0-9]?)$/.test(id) &&
         world.tamed.includes(Number(id)) && Array.isArray(items) && items.length <= 20 &&
-        items.every(item => Number.isInteger(item) && item >= 0 && item < 7))));
+        items.every(item => Number.isInteger(item) && item >= 0 && item < 18)))) &&
+    (world.squads === undefined || (Array.isArray(world.squads) && world.squads.length <= 10 &&
+      world.squads.every(squad => squad && typeof squad.id === 'string' && /^[a-f0-9-]{36}$/.test(squad.id) &&
+        typeof squad.name === 'string' && squad.name.trim().length > 0 && squad.name.length <= 32 &&
+        Array.isArray(squad.members) && squad.members.length >= 2 && squad.members.length <= 10 &&
+        new Set(squad.members).size === squad.members.length &&
+        squad.members.every(id => world.tamed.includes(id) && !world.sold?.includes(id))) &&
+      new Set(world.squads.map(squad => squad.id)).size === world.squads.length)) && validFusions(world, catalogue);
+}
+
+function validFusions(world, catalogue) {
+  const fusions = world.fusions;
+  if (fusions !== undefined && (!fusions || typeof fusions !== 'object' || Array.isArray(fusions))) return false;
+  const entries = Object.entries(fusions || {});
+  const used = new Set();
+  for (const [id, parents] of entries) {
+    const expected = catalogue.fusionRecipes.find(recipe => String(recipe.id) === id)?.parents;
+    if (!expected || !world.tamed.includes(Number(id)) || !Array.isArray(parents) || parents.length !== 2) return false;
+    for (let index = 0; index < parents.length; index++) {
+      const parent = parents[index];
+      if (!catalogue.isWildId(parent) || !world.tamed.includes(parent) || catalogue.slothKind(world, parent) !== expected[index] || world.sold?.includes(parent) ||
+          used.has(parent) || Object.hasOwn(world.equipped || {}, parent) ||
+          world.squads?.some(squad => squad.members.includes(parent))) return false;
+      used.add(parent);
+    }
+  }
+  return world.tamed.every(id => catalogue.isWildId(id) || Object.hasOwn(fusions || {}, id));
 }
 
 const contentTypes = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml' };

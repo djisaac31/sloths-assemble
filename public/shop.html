@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Battle Shop | Sloths Assemble</title>
+  <link rel="stylesheet" href="/game.css">
+  <link rel="stylesheet" href="/menu.css">
+  <link rel="stylesheet" href="/shop.css?v=17">
+  <script type="module" src="/shop.js?v=30"></script>
+</head>
+<body>
+  <main class="shop">
+    <header>
+      <strong>Sloths Assemble</strong>
+      <nav class="lobby-menu" aria-label="Game menu">
+        <a href="/">Home</a>
+        <a href="/game.html?tab=continue&amp;v=15">Continue Game</a>
+        <a href="/collection.html?v=15">Sloth Dex</a>
+        <a href="/shop.html" aria-current="page">Battle Shop</a>
+        <a href="/combine.html">Combine</a>
+        <a href="/host.html?v=15">Host</a>
+        <a href="/join.html?v=15">Join</a>
+      </nav>
+    </header>
+    <section>
+      <h1>Battle Shop</h1>
+      <p>Buy packs and equip armour here. Use <a href="/combine.html">Combine</a> to feed sloths and build squads.</p>
+      <p id="shopStatus" role="status">Loading your saved worlds…</p>
+      <p id="noWorlds" hidden><a href="/game.html?tab=start&amp;v=15">Create a world to earn coins and collect sloths.</a></p>
+      <div id="shopContent" hidden>
+        <div class="shop-toolbar">
+          <label for="shopWorld">Saved world <select id="shopWorld"></select></label>
+          <strong id="shopCoins"></strong>
+        </div>
+        <div class="shop-layout">
+          <div>
+            <h2>Food Packs</h2>
+            <div class="shop-packs" id="foodPacks"></div>
+            <h2>Armour Packs</h2>
+            <div class="shop-packs" id="armourPacks"></div>
+          </div>
+          <aside class="workbench" aria-labelledby="benchTitle">
+            <h2 id="benchTitle">Sloth Workbench</h2>
+            <label for="shopSloth">Choose a sloth</label>
+            <select id="shopSloth"></select>
+            <p id="battleStats"></p>
+            <h3>Pack inventory</h3>
+            <ul id="shopInventory"></ul>
+            <div class="shop-actions" id="shopActions"></div>
+          </aside>
+        </div>
+      </div>
+    </section>
+  </main>
+  <dialog id="packReveal" class="pack-reveal" aria-labelledby="packTitle">
+    <h2 id="packTitle"></h2>
+    <div class="pack-wrapper" id="revealWrapper" aria-hidden="true"><span id="revealSymbol"></span></div>
+    <button id="openPack" type="button">Open Pack</button>
+    <div id="packRewards" hidden>
+      <p id="rewardRarity" hidden></p>
+      <ul id="rewardItems" aria-label="Pack rewards"></ul>
+      <p id="bonusItem" hidden></p>
+      <form method="dialog"><button>Done</button></form>
+    </div>
+  </dialog>
+</body>
+</html>

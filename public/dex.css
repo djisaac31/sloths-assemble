@@ -44,5 +44,13 @@
 .dex-profile details { border-top: 1px solid #ccd8c9; margin-top: .5rem; padding-top: .5rem; }
 .dex-profile summary, .dex-progress summary { cursor: pointer; font-weight: 750; }
 .dex-progress { margin-top: 1rem; border-top: 1px solid #59756b; padding-top: .8rem; }
+.dex-journal { margin-bottom: 1rem; padding: .8rem 1rem; background: #29473e; border: 1px solid #5b7a6b; border-radius: .6rem; }
+.dex-journal h2, .dex-journal p { margin: .25rem 0; }
+.dex-journal ul { list-style: none; padding: 0; margin: .4rem 0; }
+.dex-journal p:empty, .dex-journal ul:empty { display: none; }
+.dex-search { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; margin-bottom: .85rem; }
+.dex-search label { display: grid; gap: .2rem; }
+.dex-search span { align-self: center; }
+.rarity-card[hidden] { display: none; }
 @media (max-width: 51rem) { .dex-layout { grid-template-columns: 1fr; } }
 @media (max-width: 27rem) { .rarity-card { grid-template-columns: 2rem minmax(0, 1fr); padding: .4rem; } }

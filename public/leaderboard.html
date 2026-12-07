@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leaderboard | Sloths Assemble</title>
+  <link rel="stylesheet" href="/game.css">
+  <link rel="stylesheet" href="/menu.css">
+  <link rel="stylesheet" href="/leaderboard.css">
+  <script type="module" src="/leaderboard.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <strong>Sloths Assemble</strong>
+      <nav class="lobby-menu" aria-label="Game menu">
+        <a href="/">Home</a><a href="/host.html">Host</a><a href="/join.html">Join</a>
+        <a href="/leaderboard.html" aria-current="page">Leaderboard</a>
+      </nav>
+    </header>
+    <section>
+      <h1>Monthly Leaderboards</h1>
+      <p id="rankingMonth"></p>
+      <p>Rankings count completed PvP battles between two accounts. Damage includes hits on enemy sloths and treehouses. A new season starts on the first of each month at 00:00 UTC.</p>
+      <p id="rankingStatus" role="status">Loading rankings…</p>
+      <div class="leaderboard-grid" id="rankings" hidden>
+        <div><h2>Most Matches Won</h2><table aria-label="Most matches won"><thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Wins</th></tr></thead><tbody id="rankWins"></tbody></table></div>
+        <div><h2>Most Damage Dealt</h2><table aria-label="Most damage dealt"><thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Damage</th></tr></thead><tbody id="rankDamage"></tbody></table></div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

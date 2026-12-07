@@ -1,5 +1,8 @@
-import { api, guestKey, loadWorlds, slothsPerWorld, varieties, levels, slothKind,
-  slothStats, statsText, unlockedLevel, packs, foods, armour, armourPacks } from './world-data.mjs?v=13';
+import { api, guestKey, loadWorlds, varieties, levels, slothKind, countDefeats, ownsSloth, wildIds,
+  slothStats, statsText, unlockedLevel, portalProgress, rollId, rollsPerBiome, spawnOdds, wildHitsToTame } from './world-data.mjs?v=30';
+import { camp, maxHealth, temperament, wildAttack } from './explore-combat.mjs';
+import { challengeEffects, challengeInfo, terrainAt, terrainColors } from './biome-challenges.mjs';
+import { campDirection, sprintFrame } from './explore-tools.mjs';
 
 const byId = id => document.getElementById(id);
 const canvas = byId('view');
@@ -19,7 +22,12 @@ const biomeColors = [
 ];
 let user, worlds = [], active, grid, sloths, target;
 let frame = 0, last = 0, busy = false, saving = Promise.resolve();
-let selected = null, speedBonus = 0, strengthBonus = 0;
+let selected = null;
+let hurtUntil = 0, lastStrike = -Infinity;
+let nextTerrainHit = 0;
+let stamina = 100, exhausted = false, sprintToggle = false, nextOverlay = 0;
+const map = byId('minimap');
+const mapCtx = map.getContext('2d');
 
 function message(text) {
   byId('status').textContent = byId('play').hidden ? text : '';
@@ -60,8 +68,8 @@ function renderMenu() {
     const title = document.createElement('strong');
     title.textContent = world.name;
     const summary = document.createElement('small');
-    summary.textContent = levels[world.level ?? 0][0] + ' · ' + world.tamed.length + ' defeated · ' +
-      world.tamed.filter(id => !world.sold?.includes(id)).length + ' owned';
+    summary.textContent = levels[world.level ?? 0][0] + ' · ' + countDefeats(world).total + ' defeated · ' +
+      world.tamed.filter(id => ownsSloth(world, id)).length + ' owned';
     label.append(title, summary);
     const button = document.createElement('button');
     button.textContent = 'Continue ' + world.name;
@@ -73,7 +81,7 @@ function renderMenu() {
 }
 
 function buildWorld(seed) {
-  const first = active.level * slothsPerWorld;
+  const [first, ...others] = wildIds(active.level);
   let state = seed;
   function random() {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
@@ -91,66 +99,66 @@ function buildWorld(seed) {
       if (!grid[y][x] && (x >= 7 || y >= 5)) open.push([x, y]);
     }
   }
-  for (let id = 1; id < slothsPerWorld; id++) {
+  for (const id of others) {
     const [x, y] = open.splice(Math.floor(random() * open.length), 1)[0];
-    const globalId = first + id;
-    sloths.push({ id: globalId, x: x + .5, y: y + .5, kind: slothKind(active, globalId), hits: 0 });
+    sloths.push({ id, x: x + .5, y: y + .5, kind: slothKind(active, id), hits: 0 });
   }
+  const pending = activeRoll();
+  if (pending !== null) sloths.push({ id: pending, x: 4.7, y: 2.45, kind: slothKind(active, pending), hits: 0 });
 }
 
-function collection() {
-  const list = byId('collection');
-  list.replaceChildren();
-  const owned = active.tamed.filter(id => !active.sold.includes(id));
-  byId('count').textContent = '(' + owned.length + ' owned · ' + active.tamed.length + ' defeated)';
-  speedBonus = 0;
-  strengthBonus = 0;
-  for (const id of owned) {
-    const stats = slothStats(active, id);
-    speedBonus = Math.max(speedBonus, Math.min(1.8, (stats.speed - 5) * .075));
-    strengthBonus = Math.max(strengthBonus, Math.min(2, Math.floor(stats.strength / 10)));
-    const item = document.createElement('li');
-    item.append(action(stats.name + ' #' + (id + 1), () => { selected = id; details(); }));
-    list.append(item);
-  }
-  byId('coins').textContent = active.coins + ' coins';
+function activeRoll() {
+  const used = active.rolls?.[active.level] || 0;
+  const id = rollId(active.level, used);
+  return used && !active.tamed.includes(id) ? id : null;
+}
+
+function renderPortal(unlocked) {
   const level = byId('level');
+  const selectedLevel = level.value;
   level.replaceChildren();
-  const unlocked = unlockedLevel(active);
   levels.forEach(([name], index) => {
     const option = new Option((index + 1) + '. ' + name + (index > unlocked ? ' (locked)' : ''), index);
     option.disabled = index > unlocked;
     level.add(option);
   });
-  level.value = active.level;
-  const cleared = sloths.filter(sloth => active.tamed.includes(sloth.id)).length;
-  const hint = ['Defeat 4 in Canopy Camp to unlock Mossy Heights.', 'Defeat 5 in Mossy Heights to unlock Moonlit Falls.',
-    'Defeat 6 in Moonlit Falls to unlock Alfred’s Summit.', 'All levels unlocked.'];
-  byId('levelHint').textContent = cleared + ' / ' + slothsPerWorld + ' defeated here. ' + hint[unlocked];
-  renderShop('packs', 'foodStock', packs, foods, active.food, 'No food in your bag.');
-  renderShop('armourPacks', 'armourStock', armourPacks, armour, active.armourBag, 'No spare armour.');
-  details();
+  level.value = selectedLevel !== '' && Number(selectedLevel) <= unlocked ? selectedLevel : active.level;
+  byId('travel').disabled = Number(level.value) === active.level;
+  const goal = portalProgress(active, unlocked);
+  const requirement = goal.needed ? 'Next portal: ' + goal.count + '/' + goal.needed + ' defeated in ' +
+    levels[unlocked][0] + (active.rules >= 3 ? ' · ' + goal.rarity + ' sloth ' + (goal.hasRarity ? 'found' : 'needed') : '') + '.' : 'All portals unlocked.';
+  const residents = wildIds(active.level);
+  const cleared = residents.filter(id => active.tamed.includes(id)).length;
+  byId('levelHint').textContent = levels[active.level][0] + ' · ' + cleared + '/' + residents.length + ' resident sloths defeated. ' + requirement;
+  const [challenge, guidance] = challengeInfo[active.level];
+  byId('biomeChallenge').textContent = challenge + ' · ' + guidance;
+  const used = active.rolls?.[active.level] || 0;
+  const pending = activeRoll();
+  byId('rollSpawn').disabled = pending !== null || used >= rollsPerBiome;
+  byId('spawnHint').textContent = pending !== null
+    ? varieties[slothKind(active, pending)][0] + ' spawned near the starting clearing.'
+    : (rollsPerBiome - used) + ' wild rolls left in this biome.';
+  byId('spawnOdds').replaceChildren(...spawnOdds(active.level, active.rules).map(([kind, weight]) => {
+    const row = document.createElement('li');
+    row.textContent = varieties[kind][0] + ' · ' + varieties[kind][2] + ' · ' + weight / 100 + '%';
+    return row;
+  }));
 }
 
-function renderShop(shopId, stockId, catalogue, items, stock, emptyText) {
-  const shop = byId(shopId);
-  shop.replaceChildren();
-  for (const [name, price, contents] of catalogue) {
-    const button = action(name + ' · ' + price + ' coins', () => {
-      if (busy || active.coins < price) return;
-      active.coins -= price;
-      for (const id of contents) stock[id]++;
-      saveUpdate('Opened ' + name + '.');
-    });
-    button.disabled = active.coins < price;
-    const listing = document.createElement('div');
-    const description = document.createElement('div');
-    description.textContent = contents.map(id => items[id][0]).join(', ');
-    listing.append(button, description);
-    shop.append(listing);
+function collection() {
+  const list = byId('collection');
+  list.replaceChildren();
+  const owned = active.tamed.filter(id => ownsSloth(active, id));
+  byId('count').textContent = '(' + owned.length + ' owned · ' + countDefeats(active).total + ' defeated)';
+  for (const id of owned) {
+    const stats = slothStats(active, id);
+    const item = document.createElement('li');
+    item.append(action(stats.name + ' #' + (id + 1), () => { selected = id; details(); }));
+    list.append(item);
   }
-  byId(stockId).textContent = stock.map((count, id) => count ? items[id][0] + ' × ' + count : '')
-    .filter(Boolean).join(' · ') || emptyText;
+  byId('coins').textContent = active.coins + ' coins';
+  renderPortal(unlockedLevel(active));
+  details();
 }
 
 function action(label, callback) {
@@ -164,7 +172,7 @@ function action(label, callback) {
 function details() {
   const panel = byId('slothStats');
   panel.replaceChildren();
-  panel.hidden = selected === null || active.sold.includes(selected);
+  panel.hidden = selected === null || !ownsSloth(active, selected);
   if (panel.hidden) return;
   const id = selected;
   const stats = slothStats(active, id);
@@ -172,50 +180,7 @@ function details() {
   title.textContent = stats.name + ' #' + (id + 1);
   const summary = document.createElement('p');
   summary.textContent = statsText(stats);
-  const actions = document.createElement('div');
-  actions.className = 'controls';
-  const sell = action('Sell for ' + stats.value + ' coins', () => {
-    if (busy || active.sold.includes(id)) return;
-    unequip(id);
-    active.sold.push(id);
-    active.coins += stats.value;
-    selected = null;
-    saveUpdate('Sold ' + stats.name + '.');
-  });
-  actions.append(sell);
-  foods.forEach(([name, speed, strength], food) => {
-    if (!active.food[food] || stats.evolution >= 20) return;
-    actions.append(action('Feed ' + name + ' (+' + speed + ' speed, +' + strength + ' strength)', () => {
-      if (busy || !active.food[food] || active.sold.includes(id)) return;
-      active.food[food]--;
-      (active.meals[id] ||= []).push(food);
-      saveUpdate(stats.name + ' evolved.');
-    }));
-  });
-  armour.forEach(([name, speed, strength], gear) => {
-    if (!active.armourBag[gear] || active.equipped[id] === gear) return;
-    actions.append(action('Equip ' + name + ' (+' + speed + ' speed, +' + strength + ' strength)', () => {
-      if (busy || !active.armourBag[gear] || active.sold.includes(id)) return;
-      unequip(id);
-      active.armourBag[gear]--;
-      active.equipped[id] = gear;
-      saveUpdate('Equipped ' + name + '.');
-    }));
-  });
-  if (Object.hasOwn(active.equipped, id)) {
-    actions.append(action('Remove armour', () => {
-      if (busy) return;
-      unequip(id);
-      saveUpdate('Returned armour to your bag.');
-    }));
-  }
-  panel.append(title, summary, actions);
-}
-
-function unequip(id) {
-  if (!Object.hasOwn(active.equipped, id)) return;
-  active.armourBag[active.equipped[id]]++;
-  delete active.equipped[id];
+  panel.append(title, summary);
 }
 
 function saveUpdate(text) {
@@ -227,25 +192,79 @@ function saveUpdate(text) {
 function enter(world) {
   active = world;
   active.level ??= 0;
+  active.health ??= maxHealth;
+  active.rolls ??= levels.map(() => 0);
   active.sold ??= [];
   active.coins ??= active.tamed.length * 8;
-  active.food ??= foods.map(() => 0);
-  active.meals ??= {};
-  active.armourBag ??= armour.map(() => 0);
-  active.equipped ??= {};
+  byId('shopLink').href = '/shop.html?world=' + encodeURIComponent(active.id);
   selected = null;
+  hurtUntil = 0;
+  lastStrike = -Infinity;
+  nextTerrainHit = 0;
+  resetSprint();
+  nextOverlay = 0;
+  byId('level').replaceChildren();
   buildWorld((world.seed + active.level * 7919) >>> 0);
   byId('worldName').textContent = world.name;
   byId('menu').hidden = true;
   byId('play').hidden = false;
   message('');
   collection();
+  renderHealth();
   canvas.focus();
   last = 0;
   frame = requestAnimationFrame(tick);
 }
 
 function cell(x, y) { return grid[Math.floor(y)]?.[Math.floor(x)] ?? 2; }
+
+function renderHealth() {
+  byId('healthBar').value = active.health;
+  byId('healthValue').textContent = active.health + ' / ' + maxHealth + ' HP';
+}
+
+function resetSprint() {
+  stamina = 100;
+  exhausted = false;
+  sprintToggle = false;
+  byId('sprintToggle').setAttribute('aria-pressed', 'false');
+}
+
+function renderExploreTools(now) {
+  if (now < nextOverlay) return;
+  nextOverlay = now + 90;
+  byId('staminaBar').value = Math.round(stamina);
+  byId('campCompass').textContent = campDirection(active, camp);
+  if (!mapCtx || map.hidden) return;
+  const scale = map.width / size;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      mapCtx.fillStyle = grid[y][x] ? '#263c35' : (terrainColors[terrainAt(active.level, x, y, now)] || '#91b77b');
+      mapCtx.fillRect(x * scale, y * scale, scale, scale);
+    }
+  }
+  mapCtx.fillStyle = '#ffe690';
+  mapCtx.fillRect((camp.x - .4) * scale, (camp.y - .4) * scale, .8 * scale, .8 * scale);
+  mapCtx.strokeStyle = '#141d29';
+  mapCtx.lineWidth = 2;
+  mapCtx.beginPath();
+  mapCtx.moveTo(active.x * scale, active.y * scale);
+  mapCtx.lineTo((active.x + Math.cos(active.angle) * 1.4) * scale, (active.y + Math.sin(active.angle) * 1.4) * scale);
+  mapCtx.stroke();
+  mapCtx.fillStyle = 'white';
+  mapCtx.beginPath();
+  mapCtx.arc(active.x * scale, active.y * scale, 2.5, 0, Math.PI * 2);
+  mapCtx.fill();
+}
+
+function clearPath(sloth) {
+  const dx = sloth.x - active.x;
+  const dy = sloth.y - active.y;
+  for (let fraction = .1; fraction < 1; fraction += .1) {
+    if (cell(active.x + dx * fraction, active.y + dy * fraction)) return false;
+  }
+  return true;
+}
 
 function move(dx, dy) {
   const x = active.x + dx;
@@ -289,7 +308,7 @@ function drawSloth(sprite, color, depths) {
   }
 }
 
-function draw() {
+function draw(now) {
   const palette = biomeColors[active.level];
   ctx.fillStyle = palette.sky;
   ctx.fillRect(0, 0, width, horizon);
@@ -302,7 +321,7 @@ function draw() {
       const offset = (col - width / 2) / focal;
       const x = Math.floor(active.x + depth * (c - s * offset));
       const y = Math.floor(active.y + depth * (s + c * offset));
-      ctx.fillStyle = palette.ground[(x + y) & 1];
+      ctx.fillStyle = terrainColors[terrainAt(active.level, x, y, now)] || palette.ground[(x + y) & 1];
       ctx.fillRect(col, row, 4, 2);
     }
   }
@@ -339,7 +358,8 @@ function draw() {
   if (target) {
     ctx.font = 'bold 15px system-ui';
     ctx.textAlign = 'center';
-    ctx.fillText(varieties[target.kind][0] + ' · ' + varieties[target.kind][2], width / 2, horizon - 22);
+    ctx.fillText(varieties[target.kind][0] + ' · ' + temperament(target.kind) + ' · ' +
+      Math.max(0, wildHitsToTame(target.kind) - target.hits) + ' hits left', width / 2, horizon - 22);
   }
 }
 
@@ -351,18 +371,51 @@ function tick(now) {
   const forward = axis('KeyW', 'KeyS') + axis('ArrowUp', 'ArrowDown');
   const strafe = axis('KeyD', 'KeyA');
   const c = Math.cos(active.angle), s = Math.sin(active.angle);
-  const speed = dt * (3.2 + speedBonus) / Math.max(1, Math.hypot(forward, strafe));
+  const challenge = challengeEffects(active.level, active.x, active.y, now);
+  const sprint = sprintFrame(stamina, exhausted, sprintToggle || keys.has('ShiftLeft') || keys.has('ShiftRight'),
+    Boolean(forward || strafe), dt);
+  stamina = sprint.stamina;
+  exhausted = sprint.exhausted;
+  const speed = dt * (sprint.sprinting ? 5.1 : 3.2) * challenge.speed / Math.max(1, Math.hypot(forward, strafe));
   move((c * forward - s * strafe) * speed, (s * forward + c * strafe) * speed);
-  draw();
+  if (!busy && challenge.push) move(0, challenge.push * dt);
+  if (!busy && challenge.damage && now >= nextTerrainHit) {
+    nextTerrainHit = now + 1100;
+    active.health -= challenge.damage;
+    const knockout = active.health <= 0;
+    if (knockout) { Object.assign(active, camp, { health: maxHealth }); resetSprint(); }
+    hurtUntil = now + 180;
+    renderHealth();
+    message(knockout ? 'You returned to camp. Your collection is safe.' : 'Terrain damage · ' + challenge.damage + ' HP.');
+    persist().catch(error => message('Save failed. ' + error.message));
+  }
+  const hit = busy ? null : wildAttack(active, sloths, now, clearPath);
+  if (hit) {
+    if (hit.respawned) resetSprint();
+    hurtUntil = now + 180;
+    renderHealth();
+    message(hit.respawned ? 'You were knocked out and returned to camp. Your collection is safe.' :
+      varieties[hit.sloth.kind][0] + ' hit you for ' + hit.damage + ' HP.');
+    persist().catch(error => message('Save failed. ' + error.message));
+  }
+  draw(now);
+  renderExploreTools(now);
+  if (now < hurtUntil) {
+    ctx.fillStyle = '#b4202755';
+    ctx.fillRect(0, 0, width, height);
+  }
   frame = requestAnimationFrame(tick);
 }
 
 function tame() {
   if (busy || !active || !target || active.tamed.includes(target.id)) return;
-  target.hits += 1 + strengthBonus;
-  if (target.hits < 3 + target.kind) return;
+  const now = performance.now();
+  if (now - lastStrike < 320) return;
+  lastStrike = now;
+  target.hits++;
+  if (target.hits < wildHitsToTame(target.kind)) return;
   active.tamed.push(target.id);
-  active.coins += 8 + target.kind * 4;
+  active.coins += 8 + (wildHitsToTame(target.kind) - 3) * 4;
   saveUpdate(varieties[target.kind][0] + ' sloth joined your collection!');
 }
 
@@ -372,7 +425,7 @@ byId('create').addEventListener('submit', async event => {
   busy = true;
   const world = {
     id: crypto.randomUUID(), name: byId('name').value.trim() || 'Canopy Camp',
-    seed: crypto.getRandomValues(new Uint32Array(1))[0], x: 3.5, y: 3.5, angle: 0, tamed: [], rules: 2
+    seed: crypto.getRandomValues(new Uint32Array(1))[0], ...camp, health: maxHealth, tamed: [], rules: 5
   };
   active = world;
   worlds.push(world);
@@ -411,7 +464,7 @@ for (const link of document.querySelectorAll('[data-save-world]')) {
 
 document.addEventListener('keydown', event => {
   if (!active || byId('play').hidden || (event.code === 'Space' && document.activeElement?.tagName === 'BUTTON')) return;
-  if (!/^(Key[WASD]|Arrow(Left|Right|Up|Down)|Space)$/.test(event.code)) return;
+  if (!/^(Key[WASD]|Arrow(Left|Right|Up|Down)|Shift(Left|Right)|Space)$/.test(event.code)) return;
   event.preventDefault();
   if (event.code === 'Space' && !event.repeat) tame();
   keys.add(event.code);
@@ -426,14 +479,48 @@ document.addEventListener('mousemove', event => {
   if (active && document.pointerLockElement === canvas) active.angle += event.movementX * .003;
 });
 byId('tame').addEventListener('click', tame);
+byId('sprintToggle').addEventListener('click', () => {
+  sprintToggle = !sprintToggle;
+  byId('sprintToggle').setAttribute('aria-pressed', String(sprintToggle));
+});
+byId('mapToggle').addEventListener('click', () => {
+  map.hidden = !map.hidden;
+  byId('mapToggle').textContent = map.hidden ? 'Show Map' : 'Hide Map';
+  byId('mapToggle').setAttribute('aria-pressed', String(!map.hidden));
+});
+byId('restCamp').addEventListener('click', () => {
+  if (!active || busy) return;
+  if (Math.hypot(active.x - camp.x, active.y - camp.y) > 1) {
+    message('Return to the starting spot to rest.');
+    return;
+  }
+  if (sloths.some(sloth => !active.tamed.includes(sloth.id) && sloth.attackAt &&
+      Math.hypot(active.x - sloth.x, active.y - sloth.y) <= 1.65)) {
+    message('Move away from the attacking sloth before resting.');
+    return;
+  }
+  active.health = maxHealth;
+  renderHealth();
+  saveUpdate('Rested at camp.');
+});
 byId('level').addEventListener('change', event => {
-  const level = Number(event.target.value);
+  byId('travel').disabled = !active || Number(event.target.value) === active.level;
+});
+byId('travel').addEventListener('click', () => {
+  const level = Number(byId('level').value);
   if (!active || busy || level > unlockedLevel(active)) return;
   Object.assign(active, { level, x: 3.5, y: 3.5, angle: 0 });
   target = null;
   buildWorld((active.seed + level * 7919) >>> 0);
   saveUpdate('Entered ' + levels[level][0] + '.');
   canvas.focus();
+});
+byId('rollSpawn').addEventListener('click', () => {
+  if (!active || busy || activeRoll() !== null || active.rolls[active.level] >= rollsPerBiome) return;
+  const id = rollId(active.level, ++active.rolls[active.level]);
+  const kind = slothKind(active, id);
+  sloths.push({ id, x: 4.7, y: 2.45, kind, hits: 0 });
+  saveUpdate('Wild spawn: ' + varieties[kind][0] + ' · ' + varieties[kind][2] + '.');
 });
 const viewport = byId('viewport');
 byId('fullscreen').addEventListener('click', async () => {

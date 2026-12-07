@@ -1,0 +1,10 @@
+.leaderboard-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; }
+.leaderboard-grid[hidden] { display: none; }
+.leaderboard-grid > div { background: #edf4e6; border: 1px solid #becdb7; border-radius: .55rem; padding: 1rem; }
+.leaderboard-grid h2 { margin-top: 0; }
+.leaderboard-grid table { width: 100%; border-collapse: collapse; }
+.leaderboard-grid th, .leaderboard-grid td { padding: .5rem; border-bottom: 1px solid #becdb7; text-align: left; }
+.leaderboard-grid th:last-child, .leaderboard-grid td:last-child { text-align: right; }
+.leaderboard-grid td[colspan] { text-align: left; }
+#rankingMonth { color: #42604c; font-weight: 800; }
+#rankingStatus:empty { display: none; }

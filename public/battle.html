@@ -6,8 +6,8 @@
   <title>Sloth Squad Battle | Sloths Assemble</title>
   <link rel="stylesheet" href="/game.css">
   <link rel="stylesheet" href="/menu.css">
-  <link rel="stylesheet" href="/battle.css?v=14">
-  <script type="module" src="/battle.js?v=14"></script>
+  <link rel="stylesheet" href="/battle.css?v=26">
+  <script type="module" src="/battle.js?v=30"></script>
 </head>
 <body>
   <main>
@@ -17,6 +17,8 @@
         <a href="/">Home <small>Game lobby</small></a>
         <a href="/host.html">Host <small>Create a room</small></a>
         <a href="/join.html">Join <small>Enter a code</small></a>
+        <a href="/practice.html">AI Practice</a>
+        <a href="/leaderboard.html">Leaderboard</a>
       </nav>
     </header>
     <section>
@@ -28,7 +30,20 @@
       <p id="battleStatus" role="status"></p>
       <div id="staging" hidden>
         <h2>Sloth Deck</h2>
+        <h3>Saved Lineups</h3>
+        <div class="controls">
+          <label for="lineupSelect">Lineup</label><select id="lineupSelect"></select>
+          <button type="button" id="loadLineup">Load</button>
+          <button type="button" id="removeLineup">Remove</button>
+        </div>
+        <form id="lineupForm">
+          <label for="lineupName">Save current lineup as</label><input id="lineupName" maxlength="32" required>
+          <button id="saveLineup">Save Lineup</button>
+        </form>
         <p>Click sloths to select them. Add one as a solo unit or combine up to 10 into a squad. The battle starts when both players press Ready.</p>
+        <h3>Saved Squads</h3>
+        <div id="savedDeckSquads" class="controls"></div>
+        <p><a href="/combine.html" target="_blank" rel="noopener">Build squads on the Combine page</a></p>
         <div id="roster"></div>
         <p id="selectedCount"></p>
         <button id="addGroup" type="button">Add to Lineup</button>
@@ -38,13 +53,31 @@
         <p id="readyState" role="status"></p>
       </div>
       <div id="arena" hidden>
-        <p>Select a solo sloth or squad, then select the ground to move or an enemy to attack. The last player with a unit standing wins.</p>
-        <div class="battlefield" id="battlefield" aria-label="Battlefield"></div>
+        <div class="toolbar">
+          <strong id="battleClock">00:00</strong>
+          <div class="controls"><button id="moveAll" type="button" aria-pressed="false">Move All</button><button id="holdPosition" type="button" disabled>Hold Position</button><button id="battleFullscreen" type="button">Full screen</button></div>
+        </div>
+        <p>Destroy the enemy treehouse to win. Select a sloth or squad, then click the ground to move, an enemy to attack, or their treehouse to lay siege.</p>
+        <p>Press 1–9 or 0 to select your units by slot. Turn on Move All, then click the ground to move your entire army.</p>
+        <p>Hold Position commits a unit for at least 10 seconds. Move All skips units that are still committed.</p>
+        <p>Hold the central lookout uncontested for 3 seconds. Its owner’s nearby sloths deal 25% more basic attack damage.</p>
+        <div id="treehouseHealth" class="treehouse-health" aria-label="Treehouse health"></div>
+        <p id="lookoutStatus"></p>
+        <div class="battlefield" id="battlefield" aria-label="Battlefield">
+          <button type="button" class="lookout" id="lookoutPoint" aria-label="Move to the central lookout">Lookout</button>
+        </div>
         <div class="controls">
           <span id="unitInfo">Select one of your units.</span>
           <label for="abilityChoice">Ability</label><select id="abilityChoice"></select>
           <button id="useAbility" type="button" disabled>Use ability</button>
         </div>
+      <div id="battleRecap" hidden>
+        <h2>Battle Recap</h2>
+        <div id="recapTeams" class="treehouse-health"></div>
+        <h3>Top units by damage</h3>
+        <ol id="recapDamage"></ol>
+        <button id="practiceAgain" type="button" hidden>Practice Again</button>
+      </div>
       </div>
     </section>
   </main>

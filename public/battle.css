@@ -22,3 +22,31 @@
 .battlefield .unit.flame { box-shadow: 0 0 0 1.4rem #ff962977; }
 .battlefield .unit.guarding { box-shadow: 0 0 0 .35rem #81e3ff; }
 .battlefield .unit.stunned { outline: 3px dashed #ffd982; }
+.battlefield .unit.holding { border-color: #9af4c0; }
+.treehouse-health { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .55rem; margin-bottom: .65rem; }
+.treehouse-health > div { background: #e8efdf; border: 1px solid #becdb7; padding: .5rem .75rem; border-radius: .45rem; }
+.treehouse-health strong, .treehouse-health span { display: block; }
+.treehouse-health progress { width: 100%; accent-color: #376449; }
+.battlefield .treehouse {
+  position: absolute; transform: translate(-50%, -50%); z-index: 1; width: clamp(2.4rem, 8vw, 4.25rem);
+  min-height: 2.45rem; padding: .3rem .1rem; border: 2px solid #dfc997; border-radius: .35rem;
+  color: #fffce7; font-size: clamp(.52rem, 1.2vw, .75rem); background: #784b32;
+  box-shadow: 0 .4rem 0 #45311f, inset 0 .43rem #55724d;
+}
+.battlefield .treehouse.mine { border-color: #a4d5fb; }
+.battlefield .treehouse.enemy { border-color: #f5a492; }
+.battlefield .treehouse:disabled { opacity: 1; cursor: default; }
+.battlefield .treehouse.destroyed { opacity: .35; }
+.battlefield .unit { z-index: 2; }
+.battlefield .lookout {
+  position: absolute; transform: translate(-50%, -50%); z-index: 1;
+  border: 2px solid #fff1b1; background: #564f39; color: white; font-size: .75rem; padding: .35rem;
+  box-shadow: 0 0 0 1.2rem #f7e49045;
+}
+.battlefield .lookout[data-owner="ally"] { background: #215e85; box-shadow: 0 0 0 1.2rem #81d8ff55; }
+.battlefield .lookout[data-owner="enemy"] { background: #933c31; box-shadow: 0 0 0 1.2rem #ff816655; }
+#arena:fullscreen { padding: .75rem; background: #edf2e4; overflow: auto; }
+#arena:fullscreen .battlefield { max-height: 60vh; }
+#moveAll[aria-pressed="true"] { outline: 3px solid #e6b851; outline-offset: 2px; }
+#battleClock { font: 800 1.25rem ui-monospace, monospace; }
+#battleRecap { margin-top: 1.1rem; border-top: 1px solid #becdb7; }

@@ -6,8 +6,8 @@
   <title>Sloth Dex | Sloths Assemble</title>
   <link rel="stylesheet" href="/game.css">
   <link rel="stylesheet" href="/menu.css">
-  <link rel="stylesheet" href="/dex.css?v=13">
-  <script type="module" src="/dex.js?v=13"></script>
+  <link rel="stylesheet" href="/dex.css?v=26">
+  <script type="module" src="/dex.js?v=30"></script>
 </head>
 <body class="dex-page">
   <main>
@@ -18,6 +18,8 @@
         <a href="/game.html?tab=start&amp;v=13">Start Game <small>Create a world</small></a>
         <a href="/game.html?tab=continue&amp;v=13">Continue Game <small>Load a world</small></a>
         <a href="/collection.html?v=13" aria-current="page">Sloth Dex <small>View your sloths</small></a>
+        <a href="/shop.html">Battle Shop <small>Buy packs</small></a>
+        <a href="/combine.html">Combine <small>Squads and food</small></a>
         <a href="/host.html?v=13">Host <small>Create a PvP room</small></a>
         <a href="/join.html?v=13">Join <small>Enter a room code</small></a>
       </nav>
@@ -26,11 +28,24 @@
     <section class="dex-shell" aria-labelledby="dex-title">
       <div class="dex-heading">
         <div><h1 id="dex-title">Sloth Dex</h1><p>Select a rarity to inspect its sloth.</p></div>
-        <div class="dex-discovered"><strong id="discovered">— / 8</strong><span>Discovered</span></div>
+        <div class="dex-discovered"><strong id="discovered">— / 60</strong><span>Discovered</span></div>
       </div>
       <p id="status" role="status">Loading your collection…</p>
+      <div class="dex-journal">
+        <h2>Expedition Journal</h2>
+        <p id="journalTitle">Choose a Dex entry to pin a goal.</p>
+        <ul id="journalTasks"></ul>
+        <p id="journalLocation"></p>
+        <button id="unpinGoal" type="button" hidden>Clear Goal</button>
+        <p id="journalStatus" role="status"></p>
+      </div>
+      <div class="dex-search">
+        <label for="dexQuery">Search sloths <input id="dexQuery" type="search" placeholder="Name or rarity"></label>
+        <label for="rarityFilter">Rarity <select id="rarityFilter"><option value="">All rarities</option></select></label>
+        <span id="dexMatches" role="status"></span>
+      </div>
       <div class="dex-layout">
-        <div id="rarities" class="rarity-grid" role="group" aria-label="Sloth rarities"></div>
+        <div id="rarities" role="group" aria-label="Sloth rarities"></div>
         <article class="dex-inspector" id="inspector" aria-labelledby="speciesName">
           <div class="dex-screen">
             <span id="speciesRarity"></span>
@@ -40,6 +55,7 @@
             <h2 id="speciesName"></h2>
             <p id="speciesCount"></p>
             <dl class="dex-facts" id="speciesFacts"></dl>
+            <button id="pinGoal" type="button" disabled>Pin to Journal</button>
             <div id="ownedSloths"></div>
           </div>
         </article>
