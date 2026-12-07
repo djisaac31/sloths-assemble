@@ -3,12 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sloth Collection | Sloths Assemble</title>
+  <title>Sloth Dex | Sloths Assemble</title>
   <link rel="stylesheet" href="/game.css">
   <link rel="stylesheet" href="/menu.css">
-  <script type="module" src="/collection.js"></script>
+  <link rel="stylesheet" href="/dex.css">
+  <script type="module" src="/dex.js"></script>
 </head>
-<body>
+<body class="dex-page">
   <main>
     <header>
       <strong>Sloths Assemble</strong>
@@ -16,25 +17,38 @@
         <a href="/">Home <small>Game lobby</small></a>
         <a href="/game.html?tab=start">Start Game <small>Create a world</small></a>
         <a href="/game.html?tab=continue">Continue Game <small>Load a world</small></a>
-        <a href="/collection.html" aria-current="page">Sloth Collection <small>View your sloths</small></a>
+        <a href="/collection.html" aria-current="page">Sloth Dex <small>View your sloths</small></a>
         <a href="/host.html">Host <small>Create a PvP room</small></a>
         <a href="/join.html">Join <small>Enter a room code</small></a>
       </nav>
       <span id="identity"></span>
     </header>
-    <section>
-      <h1>Sloth Collection</h1>
-      <p>Every sloth you defeat joins your collection.</p>
-      <p id="status" role="status">Loading your collection…</p>
-      <div id="results" hidden>
-        <dl id="totals" class="stats"></dl>
-        <h2>By variety</h2>
-        <ul id="varieties" class="stats"></ul>
-        <h2>By world</h2>
-        <ul id="worldCounts" class="stats"></ul>
-        <h2>Owned sloths</h2>
-        <div id="ownedSloths"></div>
+    <section class="dex-shell" aria-labelledby="dex-title">
+      <div class="dex-heading">
+        <div><h1 id="dex-title">Sloth Dex</h1><p>Select a rarity to inspect its sloth.</p></div>
+        <div class="dex-discovered"><strong id="discovered">— / 8</strong><span>Discovered</span></div>
       </div>
+      <p id="status" role="status">Loading your collection…</p>
+      <div class="dex-layout">
+        <div id="rarities" class="rarity-grid" role="group" aria-label="Sloth rarities"></div>
+        <article class="dex-inspector" id="inspector" aria-labelledby="speciesName">
+          <div class="dex-screen">
+            <span id="speciesRarity"></span>
+            <canvas id="portrait" width="48" height="40" aria-hidden="true"></canvas>
+          </div>
+          <div class="dex-profile">
+            <h2 id="speciesName"></h2>
+            <p id="speciesCount"></p>
+            <dl class="dex-facts" id="speciesFacts"></dl>
+            <div id="ownedSloths"></div>
+          </div>
+        </article>
+      </div>
+      <details class="dex-progress">
+        <summary>Collection progress by world</summary>
+        <dl id="totals" class="dex-facts"></dl>
+        <ul id="worldCounts"></ul>
+      </details>
     </section>
   </main>
 </body>
