@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#183c2b">
+  <meta name="description" content="Sloths Assemble — gather your crew and take it slow.">
+  <title>Sloths Assemble</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/lobby.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main class="page-shell">
+    <header class="lobby-header">
+      <a class="lobby-brand" href="/">Sloths Assemble</a>
+      <section class="profile" aria-label="Player profile">
+        <div><span class="caption">Player profile</span><strong id="playerName">Guest</strong></div>
+        <button class="lobby-button" id="accountButton" type="button">Log in or sign up</button>
+      </section>
+    </header>
+
+    <section class="lobby-hero" aria-labelledby="pageTitle">
+      <div class="lobby-art">
+        <img src="/assets/cartoon-sloth.png" alt="A cheerful cartoon sloth hanging from a rainforest branch">
+      </div>
+      <div class="lobby-copy">
+        <h1 id="pageTitle">Sloths<br>Assemble</h1>
+        <p>Your adventure starts in the canopy. Create an account to save your player profile.</p>
+        <button class="lobby-button" id="heroLogin" type="button">Log in or sign up</button>
+      </div>
+    </section>
+  </main>
+
+  <dialog class="auth-dialog" id="authDialog" aria-labelledby="dialogTitle">
+    <button class="close-button" id="closeDialog" type="button" aria-label="Close">×</button>
+    <div class="dialog-icon" aria-hidden="true">S</div>
+    <h2 id="dialogTitle">Welcome to the canopy</h2>
+    <p class="dialog-subtitle">Log in or create your sloth account.</p>
+
+    <div class="tabs" role="tablist" aria-label="Account options">
+      <button class="tab active" id="loginTab" type="button" role="tab" aria-selected="true">Log in</button>
+      <button class="tab" id="signupTab" type="button" role="tab" aria-selected="false">Sign up</button>
+    </div>
+
+    <form id="authForm">
+      <label for="username">Username</label>
+      <input id="username" name="username" autocomplete="username" minlength="3" maxlength="20" pattern="[A-Za-z0-9_]+" required placeholder="forest_friend">
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required placeholder="At least 8 characters">
+      <p class="form-message" id="formMessage" role="status" aria-live="polite"></p>
+      <button class="submit-button" id="submitButton" type="submit">Log in</button>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
