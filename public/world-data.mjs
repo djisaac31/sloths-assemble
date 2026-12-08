@@ -204,6 +204,16 @@ export function ownsSloth(world, id) {
   return world.tamed.includes(id) && !world.sold?.includes(id) &&
     !Object.values(world.fusions || {}).some(parents => parents.includes(id));
 }
+export function exclusiveSquads(squads) {
+  const assigned = new Set();
+  return squads.flatMap(squad => {
+    const members = squad.members.filter(id => !assigned.has(id));
+    if (members.length < 2) return [];
+    for (const id of members) assigned.add(id);
+    return [{ ...squad, members }];
+  });
+}
+
 export const foods = [
   ['Forest Berries', 1, 0], ['Canopy Crunch', 0, 2],
   ['Normal Fettuccine Alfredo', 2, 2], ['Speedy Fettuccine Alfredo', 5, 1],
@@ -291,6 +301,7 @@ export async function api(url, options) {
 export async function loadWorlds() {
   const { user } = await api('/api/me');
   const worlds = user ? (await api('/api/worlds')).worlds : JSON.parse(localStorage.getItem(guestKey) || '[]');
+  for (const world of worlds) if (world.squads) world.squads = exclusiveSquads(world.squads);
   return { user, worlds };
 }
 

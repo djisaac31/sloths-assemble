@@ -1,5 +1,5 @@
-import { api, foods, fusionRecipes, guestKey, isWildId, loadWorlds, ownsSloth, slothKind, slothStats, statsText, varieties } from './world-data.mjs?v=33';
-import { prepareShop, shopOrder } from './shop-data.mjs?v=30';
+import { api, foods, fusionRecipes, guestKey, isWildId, loadWorlds, ownsSloth, slothKind, slothStats, statsText, varieties } from './world-data.mjs?v=36';
+import { prepareShop, shopOrder } from './shop-data.mjs?v=36';
 
 const byId = id => document.getElementById(id);
 const make = (tag, text) => {
@@ -40,10 +40,12 @@ function render() {
   const names = new Map(owned.map(id => [id, slothStats(world, id).name + ' #' + (id + 1)]));
   renderFusions(world, owned);
   worldSelect.disabled = busy;
-  for (const id of picked) if (!names.has(id)) picked.delete(id);
+  const assigned = new Set(world.squads.flatMap(squad => squad.members));
+  const available = new Set(owned.filter(id => !assigned.has(id)));
+  for (const id of picked) if (!available.has(id)) picked.delete(id);
   const roster = byId('roster');
   roster.replaceChildren();
-  for (const id of owned) {
+  for (const id of available) {
     const label = make('label');
     const input = make('input');
     input.type = 'checkbox';
@@ -58,13 +60,13 @@ function render() {
     label.append(input, make('span', names.get(id)));
     roster.append(label);
   }
-  if (!owned.length) roster.textContent = 'Collect sloths in this world to build your first squad.';
+  if (!available.size) roster.textContent = owned.length ? 'All your sloths are in squads.' : 'Collect sloths in this world to build your first squad.';
   updateSquadControls(world);
   const squads = byId('savedSquads');
   squads.replaceChildren();
   for (const squad of world.squads) {
     const item = make('li');
-    const remove = make('button', 'Remove');
+    const remove = make('button', 'Disband');
     remove.type = 'button';
     remove.disabled = busy;
     remove.addEventListener('click', () => save({ type: 'removeSquad', squadId: squad.id }));
@@ -114,6 +116,7 @@ async function save(order) {
     const latest = user ? (await api('/api/worlds')).worlds : JSON.parse(localStorage.getItem(guestKey) || '[]');
     const index = latest.findIndex(world => world.id === id);
     if (index < 0) throw new Error('This world is no longer available.');
+    worlds = latest;
     const updated = prepareShop(structuredClone(latest[index]));
     const message = shopOrder(updated, order);
     latest[index] = updated;

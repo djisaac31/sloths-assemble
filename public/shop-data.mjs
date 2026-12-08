@@ -1,4 +1,4 @@
-import { armour, armourPacks, foods, packs, slothStats, slothKind, ownsSloth, fusionRecipes, isWildId } from './world-data.mjs?v=33';
+import { armour, armourPacks, foods, packs, slothStats, slothKind, ownsSloth, fusionRecipes, isWildId, exclusiveSquads } from './world-data.mjs?v=36';
 
 export function prepareShop(world) {
   world.sold ??= [];
@@ -7,7 +7,7 @@ export function prepareShop(world) {
   world.meals ??= {};
   world.armourBag ??= armour.map(() => 0);
   world.equipped ??= {};
-  world.squads ??= [];
+  world.squads = exclusiveSquads(world.squads || []);
   world.fusions ??= {};
   return world;
 }
@@ -52,12 +52,16 @@ export function shopOrder(world, order, random = Math.random) {
     if (members.length < 2 || members.length > 10 || members.some(id => !ownsSloth(world, id))) {
       throw new Error('Choose 2–10 different owned sloths.');
     }
+    const assigned = new Set(world.squads.flatMap(squad => squad.members));
+    if (members.some(id => assigned.has(id))) {
+      throw new Error('One of these sloths is already in a squad. Disband that squad to free it.');
+    }
     world.squads.push({ id: order.squadId, name, members });
     return 'Saved ' + name + '.';
   }
   if (order.type === 'removeSquad') {
     world.squads = world.squads.filter(squad => squad.id !== order.squadId);
-    return 'Removed the saved squad.';
+    return 'Squad disbanded. Its sloths can join another squad.';
   }
   if (order.type === 'buy') {
     const listing = (order.armour ? armourPacks : packs)[order.item];

@@ -300,6 +300,11 @@ async function handleApi(req, res, pathname) {
   sendJson(res, 404, { error: 'Not found.' });
 }
 
+function uniqueSquadMembers(squads) {
+  const members = squads.flatMap(squad => squad.members);
+  return new Set(members).size === members.length;
+}
+
 function validWorld(world, catalogue, garden) {
   const capacity = catalogue.totalWildEncounters + catalogue.fusionRecipes.length;
   return world && typeof world.id === 'string' && /^[a-f0-9-]{36}$/.test(world.id) &&
@@ -346,7 +351,8 @@ function validWorld(world, catalogue, garden) {
         Array.isArray(squad.members) && squad.members.length >= 2 && squad.members.length <= 10 &&
         new Set(squad.members).size === squad.members.length &&
         squad.members.every(id => world.tamed.includes(id) && !world.sold?.includes(id))) &&
-      new Set(world.squads.map(squad => squad.id)).size === world.squads.length)) && validFusions(world, catalogue);
+      new Set(world.squads.map(squad => squad.id)).size === world.squads.length &&
+      uniqueSquadMembers(world.squads))) && validFusions(world, catalogue);
 }
 
 function validFusions(world, catalogue) {
