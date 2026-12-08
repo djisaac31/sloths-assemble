@@ -2,7 +2,7 @@ import { api, guestKey, loadWorlds, foods, varieties, levels, slothKind, countDe
   slothStats, statsText, unlockedLevel, portalProgress, rollId, rollsPerBiome, spawnOdds, wildHitsToTame } from './world-data.mjs?v=33';
 import { camp, maxHealth, temperament, wildAttack } from './explore-combat.mjs';
 import { challengeEffects, challengeInfo, terrainAt, terrainColors } from './biome-challenges.mjs';
-import { foodPower, offerFood, trustNeeded } from './garden-data.mjs?v=34';
+import { foodPower, minimumFoodPower, offerFood, trustNeeded } from './garden-data.mjs?v=35';
 import { campDirection, sprintFrame } from './explore-tools.mjs';
 
 const byId = id => document.getElementById(id);
@@ -362,7 +362,8 @@ function draw(now) {
     ctx.font = 'bold 15px system-ui';
     ctx.textAlign = 'center';
     ctx.fillText(varieties[target.kind][0] + ' · ' + temperament(target.kind) + ' · ' +
-      target.hits + '/' + trustNeeded(target.kind) + ' trust', width / 2, horizon - 22);
+      target.hits + '/' + trustNeeded(target.kind) + ' trust', width / 2, horizon - 31);
+    ctx.fillText('Needs food with at least +' + minimumFoodPower(target.kind) + ' trust', width / 2, horizon - 13);
   }
 }
 
@@ -437,6 +438,11 @@ function tame() {
   const now = performance.now();
   if (now - lastOffer < 320) return;
   const item = Number(selector.value);
+  const minimum = minimumFoodPower(target.kind);
+  if (foodPower(item) < minimum) {
+    message(varieties[target.kind][0] + ' needs food worth at least +' + minimum + ' trust. Your food is still in the bag.');
+    return;
+  }
   const result = offerFood(active, target.id, target.kind, item);
   if (!result) return;
   lastOffer = now;

@@ -39,8 +39,15 @@ export function trustNeeded(kind) {
   return 3 + 2 * rarityOrder.indexOf(varieties[kind][2]);
 }
 
+const minimumFoodPowers = [3, 4, 6, 8, 9, 10, 12, 14, 15, 16, 19];
+
+export function minimumFoodPower(kind) {
+  return minimumFoodPowers[rarityOrder.indexOf(varieties[kind][2])];
+}
+
 export function offerFood(world, id, kind, item) {
   if (!foods[item] || !world.food?.[item] || world.tamed.includes(id)) return null;
+  if (foodPower(item) < minimumFoodPower(kind)) return null;
   world.food[item]--;
   const progress = (world.trust?.[id] ?? 0) + foodPower(item);
   const needed = trustNeeded(kind);

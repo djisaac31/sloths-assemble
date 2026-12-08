@@ -1,5 +1,5 @@
 import { api, foods, guestKey, loadWorlds } from './world-data.mjs?v=33';
-import { foodPower, gardenStatus, harvestGarden } from './garden-data.mjs?v=34';
+import { foodPower, gardenStatus, harvestGarden } from './garden-data.mjs?v=35';
 
 const byId = id => document.getElementById(id);
 const select = byId('gardenWorld');
