@@ -12,8 +12,9 @@ const gardenData = import('./public/garden-data.mjs');
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const database = process.env.DATABASE_URL
-  ? require('./postgres-storage').postgresStorage(process.env.DATABASE_URL)
+const databaseUrl = process.env.DATABASE_URL?.trim();
+const database = databaseUrl
+  ? require('./postgres-storage').postgresStorage(databaseUrl)
   : null;
 const GUEST_ONLY = !database && (process.env.GUEST_ONLY === 'true' || (process.env.RENDER === 'true' && !process.env.DATA_DIR));
 const DATA_DIR = GUEST_ONLY || database ? null : dataDirectory(process.env, path.join(__dirname, 'data'));
@@ -140,6 +141,9 @@ async function handleApi(req, res, pathname) {
     }
     if (req.method === 'GET' && pathname === '/api/me') {
       return sendJson(res, 200, { user: null, storage: 'guest-only' });
+    }
+    if (req.method === 'POST' && ['/api/login', '/api/signup'].includes(pathname)) {
+      return sendJson(res, 503, { error: 'Accounts are unavailable in guest mode. On Render, set DATABASE_URL in Environment and redeploy.' });
     }
     return sendJson(res, 503, { error: 'This server is in guest mode. Accounts, online battles, and rankings require persistent storage.' });
   }

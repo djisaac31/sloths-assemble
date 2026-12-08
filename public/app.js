@@ -10,8 +10,11 @@ const accountButton = document.querySelector('#accountButton');
 const heroLogin = document.querySelector('#heroLogin');
 const playerName = document.querySelector('#playerName');
 const toast = document.querySelector('#toast');
+const guestNotice = document.querySelector('#guestOnlyNotice');
+const accountNotice = document.querySelector('#accountNotice');
 let mode = 'login';
 let currentUser = null;
+let accountChanged = false;
 
 function setMode(nextMode) {
   mode = nextMode;
@@ -61,6 +64,7 @@ async function request(url, options = {}) {
 async function logout() {
   try {
     await request('/api/logout', { method: 'POST' });
+    accountChanged = true;
     updateAccountUI(null);
     showToast('You are logged out. See you in the canopy!');
   } catch (error) { showToast(error.message); }
@@ -97,6 +101,7 @@ form.addEventListener('submit', async event => {
       method: 'POST',
       body: JSON.stringify({ username: fields.get('username'), password: fields.get('password') })
     });
+    accountChanged = true;
     updateAccountUI(data.user);
     form.reset();
     dialog.close();
@@ -111,13 +116,12 @@ form.addEventListener('submit', async event => {
   }
 });
 
-request('/api/me')
-  .then(data => {
-    updateAccountUI(data.user);
-    if (data.storage === 'guest-only') {
-      accountButton.hidden = true;
-      heroLogin.hidden = true;
-      document.querySelector('#guestOnlyNotice').hidden = false;
-    }
-  })
-  .catch(() => updateAccountUI(null));
+request('/api/me').then(data => {
+  if (accountChanged) return;
+  updateAccountUI(data.user);
+  const guestOnly = data.storage === 'guest-only';
+  guestNotice.hidden = !guestOnly;
+  accountNotice.hidden = !guestOnly;
+}).catch(() => {
+  if (!accountChanged) updateAccountUI(null);
+});

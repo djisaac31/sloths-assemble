@@ -15,6 +15,8 @@ const size = 24;
 const limit = 12;
 const mode = new URLSearchParams(location.search).get('tab') === 'continue' ? 'continue' : 'start';
 const keys = new Set();
+const touchKeys = new Map();
+let lookPointer = null;
 const biomeColors = [
   { sky: '#a6e2fc', light: '#ffe08a', ground: ['#688d40', '#719845'], canopy: ['#517e3c', '#416735'] },
   { sky: '#b2e3ca', light: '#fff3a6', ground: ['#427757', '#498661'], canopy: ['#376d55', '#285842'] },
@@ -370,7 +372,8 @@ function draw(now) {
 function tick(now) {
   const dt = last ? Math.min((now - last) / 1000, .05) : 0;
   last = now;
-  const axis = (plus, minus) => Number(keys.has(plus)) - Number(keys.has(minus));
+  const held = code => keys.has(code) || touchKeys.has(code);
+  const axis = (plus, minus) => Number(held(plus)) - Number(held(minus));
   active.angle += axis('ArrowRight', 'ArrowLeft') * dt * 2.1;
   const forward = axis('KeyW', 'KeyS') + axis('ArrowUp', 'ArrowDown');
   const strafe = axis('KeyD', 'KeyA');
@@ -480,7 +483,8 @@ async function leaveWorld(destination) {
     await persist();
     cancelAnimationFrame(frame);
     if (document.pointerLockElement === canvas) document.exitPointerLock();
-    keys.clear();
+    resetInput();
+    viewport.classList.remove('expanded');
     active = null;
     if (destination) {
       location.assign(destination);
@@ -509,8 +513,33 @@ document.addEventListener('keydown', event => {
   keys.add(event.code);
 });
 document.addEventListener('keyup', event => keys.delete(event.code));
-window.addEventListener('blur', () => keys.clear());
-canvas.addEventListener('click', () => {
+function resetInput() {
+  keys.clear();
+  touchKeys.clear();
+  lookPointer = null;
+}
+window.addEventListener('blur', resetInput);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) resetInput();
+});
+canvas.addEventListener('pointerdown', event => {
+  if (event.pointerType === 'mouse' || !active || lookPointer) return;
+  canvas.setPointerCapture(event.pointerId);
+  lookPointer = { id: event.pointerId, x: event.clientX };
+});
+canvas.addEventListener('pointermove', event => {
+  if (!active || lookPointer?.id !== event.pointerId) return;
+  active.angle -= (event.clientX - lookPointer.x) * .007;
+  lookPointer.x = event.clientX;
+});
+for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  canvas.addEventListener(name, event => {
+    if (lookPointer?.id === event.pointerId) lookPointer = null;
+  });
+}
+canvas.addEventListener('click', event => {
+  if (event.pointerType === 'touch' || event.pointerType === 'pen' ||
+      event.sourceCapabilities?.firesTouchEvents) return;
   if (document.pointerLockElement === canvas) tame();
   else canvas.requestPointerLock?.()?.catch(() => message('Use the arrow keys to turn.'));
 });
@@ -565,8 +594,9 @@ const viewport = byId('viewport');
 byId('fullscreen').addEventListener('click', async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
+    else if (viewport.classList.contains('expanded')) viewport.classList.remove('expanded');
     else if (viewport.requestFullscreen) await viewport.requestFullscreen();
-    else viewport.classList.toggle('expanded');
+    else viewport.classList.add('expanded');
   } catch {
     viewport.classList.toggle('expanded');
   }
@@ -576,11 +606,17 @@ document.addEventListener('fullscreenchange', () => {
   byId('fullscreen').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
 });
 for (const button of document.querySelectorAll('[data-key]')) {
+  const code = button.dataset.key;
   button.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || touchKeys.has(code)) return;
     button.setPointerCapture(event.pointerId);
-    keys.add(button.dataset.key);
+    touchKeys.set(code, event.pointerId);
   });
-  button.addEventListener('lostpointercapture', () => keys.delete(button.dataset.key));
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    button.addEventListener(name, event => {
+      if (touchKeys.get(code) === event.pointerId) touchKeys.delete(code);
+    });
+  }
 }
 
 byId('create').querySelector('button').disabled = true;

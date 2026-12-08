@@ -7,6 +7,8 @@ The free Node web service uses PostgreSQL for logins, saved worlds, lineups, jou
 3. Under **Environment**, set `NODE_ENV` to `production` and set `DATABASE_URL` to the connection string of a durable PostgreSQL database. Use your provider's SSL settings. Keep the connection string in Render's environment settings.
 4. Deploy the new commit. Open `/api/health` and confirm it reports `"storage":"postgres"`. Return to the homepage and click **Log in or sign up**.
 
+If the homepage shows guest mode, open `/api/health`. If it reports `"storage":"guest-only"`, the running deployment lacks a database connection setting. In the existing service's **Environment** page, set `DATABASE_URL` to the connection string for the database that holds your accounts, remove any old `GUEST_ONLY` entry, and choose **Save and deploy**. A Blueprint file in GitHub does not set the secret on a manually configured service.
+
 Free Render Postgres expires after 30 days. Choose a database without that deadline for long-term saves. The game creates its table automatically on first use. Guest worlds remain in the browser's guest profile. Existing accounts on a different database or disk require a separate migration. A server restart may require players to log in again.
 
 Use Node 20 or later for local play. Run `npm ci` and `npm start`. Local mode uses the existing JSON save format unless `DATABASE_URL` is set.

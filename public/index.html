@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/lobby.css?v=13">
   <link rel="stylesheet" href="/menu.css">
-  <script src="/app.js?v=31" defer></script>
+  <script src="/app.js?v=37" defer></script>
 </head>
 <body>
   <main class="page-shell">
@@ -41,7 +41,7 @@
       <div class="lobby-copy">
         <h1 id="pageTitle">Sloths<br>Assemble</h1>
         <p>Explore four biomes, collect sloths, and build your battle squad.</p>
-        <p id="guestOnlyNotice" hidden>Guest mode on this server. Your worlds and collection are saved in this browser.</p>
+        <p id="guestOnlyNotice" hidden>You can play as a guest. Log in and sign-up need the server’s account database.</p>
         <div class="hero-actions">
           <a class="lobby-button" href="/game.html?tab=start&amp;v=13">Start Game</a>
           <a class="lobby-button secondary" href="/game.html?tab=continue&amp;v=13">Continue Game</a>
@@ -56,6 +56,8 @@
     <div class="dialog-icon" aria-hidden="true">S</div>
     <h2 id="dialogTitle">Welcome to the canopy</h2>
     <p class="dialog-subtitle">Log in or create your sloth account.</p>
+
+    <p id="accountNotice" class="form-message" hidden>Accounts are unavailable because the server is in guest mode. On Render, set DATABASE_URL in Environment and redeploy.</p>
 
     <div class="tabs" role="tablist" aria-label="Account options">
       <button class="tab active" id="loginTab" type="button" role="tab" aria-selected="true">Log in</button>

@@ -51,3 +51,19 @@ select { font: inherit; padding: .45rem; }
 .garden-plant h2 { margin: 0; }
 #gameStatus { margin: .4rem 0; }
 #viewport:fullscreen #gameStatus, #viewport.expanded #gameStatus { color: #eef5dd; }
+
+#view { touch-action: none; }
+.controls select { min-width: 0; max-width: 100%; }
+.touch-help { display: none; }
+#viewport:fullscreen, #viewport.expanded { overflow: auto; overscroll-behavior: contain; }
+@media (pointer: coarse), (max-width: 42rem) {
+  .touch-help { display: block; }
+  .desktop-help { display: none; }
+  .controls button, .controls select, .explore-tools button, #fullscreen { min-height: 44px; }
+  .controls { gap: .35rem; }
+  #tameFood { flex: 1 1 11rem; }
+}
+@media (max-height: 500px) {
+  #viewport:fullscreen, #viewport.expanded { justify-content: flex-start; }
+  #viewport:fullscreen .explore-view #view, #viewport.expanded .explore-view #view { max-height: 44dvh; }
+}
