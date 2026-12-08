@@ -10,7 +10,14 @@ const speciesAbilities = ['Fire Breath', 'Quick Dash', 'Guard', 'Healing Mist', 
   'Bark Brace', 'Pebble Pace', 'Soft Cover', 'Hazel Hustle', 'Dew Patch', 'Willow Step',
   'Slate Toss', 'Nectar Patch', 'Ash Burst', 'Thicket Ward', 'Prism Rush', 'Voltage Snap',
   'Dusk Chorus', 'Sunbeam Mend', 'Mist Ward', 'Starfall', 'Golden Edict', 'Regal Rush',
-  'Glimmer Shield', 'Mirror Bloom'];
+  'Glimmer Shield', 'Mirror Bloom',
+  'Twig Tuck', 'Clover Poultice', 'Nutkin Skip', 'Maple Shell',
+  'Reed Sprint', 'Bramble Salve', 'Creek Screen', 'Birch Flick',
+  'Coral Spike', 'Opal Barrier', 'Rain Remedy', 'Quartz Glide',
+  'Cinder Shower', 'Marsh Bastion', 'Frost Rush', 'Dawn Poultice',
+  'Pulse Wave', 'Chromatic Veil', 'Zephyr Charge', 'Solstice Hymn',
+  'Moonglass Remedy', 'Thunder Arc', 'Astral Flare', 'Lotus Sanctuary',
+  'Forge Command', 'Sovereign Bulwark', 'Snowpetal Aura', 'Roseshard Volley'];
 export const rarityOrder = ['Common', 'Uncommon', 'Rare', 'Epic', 'Ultra', 'Legendary', 'Mythical',
   'Supreme King', 'Elsa & Isabella', 'Isaac', 'Alfred'];
 export const levels = [
@@ -49,7 +56,35 @@ export const varieties = [
   ['Duskweaver', '#706c9c', 'Legendary', 103], ['Sunmender', '#e6a862', 'Legendary', 108],
   ['Mistoracle', '#90b5c3', 'Mythical', 129], ['Starspindle', '#8583bd', 'Mythical', 135],
   ['Goldmantle', '#d6a858', 'Supreme King', 165], ['Thronepounce', '#b9697e', 'Supreme King', 174],
-  ['Glimmerbloom', '#c19ade', 'Elsa & Isabella', 179], ['Mirrormallow', '#a8d7e2', 'Elsa & Isabella', 184]
+  ['Glimmerbloom', '#c19ade', 'Elsa & Isabella', 179], ['Mirrormallow', '#a8d7e2', 'Elsa & Isabella', 184],
+  ['Twigwhisk', '#aa7854', 'Common', 18],
+  ['Cloverdoze', '#7eaa65', 'Common', 19],
+  ['Nutkin Nap', '#b29262', 'Common', 20],
+  ['Maplemuzzle', '#bb765e', 'Common', 21],
+  ['Reedrunner', '#82a65b', 'Uncommon', 29],
+  ['Bramblebean', '#8e6856', 'Uncommon', 30],
+  ['Creekcurl', '#6eaaa1', 'Uncommon', 31],
+  ['Birchblink', '#c4a982', 'Uncommon', 32],
+  ['Coralclaw', '#e78284', 'Rare', 44],
+  ['Opalwhisk', '#a7aecf', 'Rare', 45],
+  ['Rainruff', '#6795b8', 'Rare', 46],
+  ['Quartzstep', '#a6b0bd', 'Rare', 47],
+  ['Cindercrest', '#cf604b', 'Epic', 69],
+  ['Marshwarden', '#637f62', 'Epic', 70],
+  ['Frostfern', '#91bcc9', 'Epic', 71],
+  ['Dawnpetal', '#df966f', 'Epic', 72],
+  ['Pulsepaws', '#ad8acc', 'Ultra', 98],
+  ['Chromadoze', '#a2a3e1', 'Ultra', 99],
+  ['Zephyrclaw', '#7ebfac', 'Ultra', 100],
+  ['Solstice Sway', '#dda466', 'Legendary', 106],
+  ['Moonglass', '#8c8abf', 'Legendary', 107],
+  ['Thundermane', '#8a81a6', 'Legendary', 108],
+  ['Astralruff', '#797dba', 'Mythical', 132],
+  ['Nightlotus', '#8f709d', 'Mythical', 133],
+  ['Crownforge', '#ba775a', 'Supreme King', 169],
+  ['Sovereign Sprig', '#9d8a57', 'Supreme King', 170],
+  ['Snowpetal', '#a6cde4', 'Elsa & Isabella', 181],
+  ['Roseshard', '#d487aa', 'Elsa & Isabella', 182]
 ];
 export const extraWildKinds = [8, 9, 10, 11, 12, 13, 14, 15];
 const firstHybridId = 48;
@@ -63,16 +98,24 @@ export const fusionRecipes = [
   { id: 54, kind: 22, parents: [15, 6] }
 ];
 const firstNewResident = firstHybridId + fusionRecipes.length;
-const newResidentKinds = Array.from({ length: varieties.length - 23 }, (_, index) => 23 + index);
+const newResidentKinds = Array.from({ length: 37 }, (_, index) => 23 + index);
 const newResidentsByLevel = [
   [63, 64, 72, 73, 74, 75],
   [65, 66, 76, 77, 78, 79, 80],
   [55, 67, 68, 81, 82, 83, 84, 85],
   [56, 57, 58, 59, 60, 61, 62, 69, 70, 71, 86, 87, 88, 89, 90, 91]
 ];
-export const wildCount = firstHybridId + newResidentKinds.length;
 export const rollsPerBiome = 16;
 const firstRollId = 100;
+const firstAddedResident = firstRollId + levels.length * rollsPerBiome;
+const firstAddedKind = 60;
+const addedResidentsByLevel = [
+  [60, 61, 62, 63, 64, 65, 66, 67],
+  [68, 69, 70, 71, 72, 73],
+  [74, 75, 76, 77, 78, 79, 80, 81],
+  [82, 83, 84, 85, 86, 87]
+];
+export const wildCount = firstHybridId + newResidentKinds.length + varieties.length - firstAddedKind;
 export const totalWildEncounters = wildCount + levels.length * rollsPerBiome;
 export const spawnTables = [
   [[0, 4800], [9, 3000], [1, 1200], [8, 1000]],
@@ -94,15 +137,27 @@ const currentSpawns = expandedSpawns.map((table, level) => [
   [table[0][0], table[0][1] - addedRolls[level].reduce((sum, entry) => sum + entry[1], 0)],
   ...table.slice(1), ...addedRolls[level]
 ]);
+const addedRollWeights = [
+  [225, 225, 225, 225, 100, 100, 100, 100],
+  [120, 120, 120, 120, 70, 70],
+  [65, 65, 50, 50, 50, 35, 35, 35],
+  [16, 16, 10, 10, 8, 8]
+];
+const latestSpawns = currentSpawns.map((table, level) => [
+  [table[0][0], table[0][1] - addedRollWeights[level].reduce((sum, weight) => sum + weight, 0)],
+  ...table.slice(1),
+  ...addedResidentsByLevel[level].map((kind, index) => [kind, addedRollWeights[level][index]])
+]);
+
 export function spawnOdds(level, rules) {
-  return (rules >= 5 ? currentSpawns : rules === 4 ? expandedSpawns : spawnTables)[level];
+  return (rules >= 6 ? latestSpawns : rules >= 5 ? currentSpawns : rules === 4 ? expandedSpawns : spawnTables)[level];
 }
 const portalGoals = [['Uncommon', 4], ['Rare', 5], ['Epic', 6]];
 
 export function isWildId(id) {
   return Number.isInteger(id) && ((id >= 0 && id < firstHybridId) ||
     (id >= firstNewResident && id < firstNewResident + newResidentKinds.length) ||
-    (id >= firstRollId && id < firstRollId + levels.length * rollsPerBiome));
+    (id >= firstRollId && id < firstAddedResident + varieties.length - firstAddedKind));
 }
 
 export function validSlothId(id) {
@@ -114,7 +169,7 @@ export function rollId(level, used) { return firstRollId + level * rollsPerBiome
 export function rolledLevel(id) { return Math.floor((id - firstRollId) / rollsPerBiome); }
 
 export function worldHasRolled(world, id) {
-  if (id < firstRollId) return true;
+  if (id < firstRollId || id >= firstAddedResident) return true;
   const level = rolledLevel(id);
   return id <= rollId(level, world.rolls?.[level] || 0);
 }
@@ -141,7 +196,8 @@ export function portalProgress(world, level) {
 export function wildIds(level) {
   return [...Array.from({ length: slothsPerWorld }, (_, index) => level * slothsPerWorld + index),
     40 + level * 2, 41 + level * 2,
-    ...newResidentsByLevel[level]];
+    ...newResidentsByLevel[level],
+    ...addedResidentsByLevel[level].map(kind => firstAddedResident + kind - firstAddedKind)];
 }
 
 export function ownsSloth(world, id) {
@@ -180,6 +236,7 @@ export const armourPacks = [
 ];
 
 export function slothKind(world, id) {
+  if (id >= firstAddedResident) return firstAddedKind + id - firstAddedResident;
   if (id >= firstRollId) {
     let hash = (world.seed ^ Math.imul(id, 0x9e3779b1)) >>> 0;
     hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b);

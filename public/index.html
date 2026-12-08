@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/lobby.css?v=13">
   <link rel="stylesheet" href="/menu.css">
-  <script src="/app.js?v=13" defer></script>
+  <script src="/app.js?v=31" defer></script>
 </head>
 <body>
   <main class="page-shell">
@@ -26,6 +26,7 @@
         <a href="/join.html?v=13">Join <small>Enter a room code</small></a>
         <a href="/practice.html">AI Practice <small>Train your squads</small></a>
         <a href="/leaderboard.html">Leaderboard <small>Monthly PvP ranks</small></a>
+        <a href="/garden.html">Garden</a>
       </nav>
       <section class="profile" aria-label="Player profile">
         <div><span class="caption">Player profile</span><strong id="playerName">Guest</strong></div>
@@ -40,6 +41,7 @@
       <div class="lobby-copy">
         <h1 id="pageTitle">Sloths<br>Assemble</h1>
         <p>Explore four biomes, collect sloths, and build your battle squad.</p>
+        <p id="guestOnlyNotice" hidden>Guest mode on this server. Your worlds and collection are saved in this browser.</p>
         <div class="hero-actions">
           <a class="lobby-button" href="/game.html?tab=start&amp;v=13">Start Game</a>
           <a class="lobby-button secondary" href="/game.html?tab=continue&amp;v=13">Continue Game</a>

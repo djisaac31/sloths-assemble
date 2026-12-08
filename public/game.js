@@ -1,7 +1,8 @@
-import { api, guestKey, loadWorlds, varieties, levels, slothKind, countDefeats, ownsSloth, wildIds,
-  slothStats, statsText, unlockedLevel, portalProgress, rollId, rollsPerBiome, spawnOdds, wildHitsToTame } from './world-data.mjs?v=30';
+import { api, guestKey, loadWorlds, foods, varieties, levels, slothKind, countDefeats, ownsSloth, wildIds,
+  slothStats, statsText, unlockedLevel, portalProgress, rollId, rollsPerBiome, spawnOdds, wildHitsToTame } from './world-data.mjs?v=33';
 import { camp, maxHealth, temperament, wildAttack } from './explore-combat.mjs';
 import { challengeEffects, challengeInfo, terrainAt, terrainColors } from './biome-challenges.mjs';
+import { foodPower, offerFood, trustNeeded } from './garden-data.mjs?v=34';
 import { campDirection, sprintFrame } from './explore-tools.mjs';
 
 const byId = id => document.getElementById(id);
@@ -23,7 +24,7 @@ const biomeColors = [
 let user, worlds = [], active, grid, sloths, target;
 let frame = 0, last = 0, busy = false, saving = Promise.resolve();
 let selected = null;
-let hurtUntil = 0, lastStrike = -Infinity;
+let hurtUntil = 0, lastOffer = -Infinity;
 let nextTerrainHit = 0;
 let stamina = 100, exhausted = false, sprintToggle = false, nextOverlay = 0;
 const map = byId('minimap');
@@ -92,7 +93,7 @@ function buildWorld(seed) {
     if (x < 7 && y < 5) return 0;
     return random() < .12 + active.level * .035 ? 1 : 0;
   }));
-  sloths = [{ id: first, x: 4.7, y: 3.5, kind: slothKind(active, first), hits: 0 }];
+  sloths = [{ id: first, x: 4.7, y: 3.5, kind: slothKind(active, first), hits: active.trust?.[first] || 0 }];
   const open = [];
   for (let y = 2; y < size - 2; y++) {
     for (let x = 2; x < size - 2; x++) {
@@ -101,10 +102,10 @@ function buildWorld(seed) {
   }
   for (const id of others) {
     const [x, y] = open.splice(Math.floor(random() * open.length), 1)[0];
-    sloths.push({ id, x: x + .5, y: y + .5, kind: slothKind(active, id), hits: 0 });
+    sloths.push({ id, x: x + .5, y: y + .5, kind: slothKind(active, id), hits: active.trust?.[id] || 0 });
   }
   const pending = activeRoll();
-  if (pending !== null) sloths.push({ id: pending, x: 4.7, y: 2.45, kind: slothKind(active, pending), hits: 0 });
+  if (pending !== null) sloths.push({ id: pending, x: 4.7, y: 2.45, kind: slothKind(active, pending), hits: active.trust?.[pending] || 0 });
 }
 
 function activeRoll() {
@@ -197,9 +198,11 @@ function enter(world) {
   active.sold ??= [];
   active.coins ??= active.tamed.length * 8;
   byId('shopLink').href = '/shop.html?world=' + encodeURIComponent(active.id);
+  byId('gardenLink').href = '/garden.html?world=' + encodeURIComponent(active.id);
+  renderFood();
   selected = null;
   hurtUntil = 0;
-  lastStrike = -Infinity;
+  lastOffer = -Infinity;
   nextTerrainHit = 0;
   resetSprint();
   nextOverlay = 0;
@@ -359,7 +362,7 @@ function draw(now) {
     ctx.font = 'bold 15px system-ui';
     ctx.textAlign = 'center';
     ctx.fillText(varieties[target.kind][0] + ' · ' + temperament(target.kind) + ' · ' +
-      Math.max(0, wildHitsToTame(target.kind) - target.hits) + ' hits left', width / 2, horizon - 22);
+      target.hits + '/' + trustNeeded(target.kind) + ' trust', width / 2, horizon - 22);
   }
 }
 
@@ -407,16 +410,46 @@ function tick(now) {
   frame = requestAnimationFrame(tick);
 }
 
+function renderFood() {
+  const selector = byId('tameFood');
+  const previous = selector.value;
+  const options = foods.flatMap(([name], item) => {
+    const count = active.food?.[item];
+    return count ? [new Option(name + ' × ' + count + ' · +' + foodPower(item) + ' trust', item)] : [];
+  });
+  const empty = !options.length;
+  selector.replaceChildren(...(empty ? [new Option('No food in bag', '')] : options));
+  if (options.some(option => option.value === previous)) selector.value = previous;
+  selector.disabled = empty;
+}
+
 function tame() {
-  if (busy || !active || !target || active.tamed.includes(target.id)) return;
+  if (busy || !active) return;
+  const selector = byId('tameFood');
+  if (selector.value === '') {
+    message('Harvest food in the Garden or buy a pack in the Battle Shop.');
+    return;
+  }
+  if (!target || active.tamed.includes(target.id)) {
+    message('Get close to a wild sloth and aim at it to offer food.');
+    return;
+  }
   const now = performance.now();
-  if (now - lastStrike < 320) return;
-  lastStrike = now;
-  target.hits++;
-  if (target.hits < wildHitsToTame(target.kind)) return;
-  active.tamed.push(target.id);
-  active.coins += 8 + (wildHitsToTame(target.kind) - 3) * 4;
-  saveUpdate(varieties[target.kind][0] + ' sloth joined your collection!');
+  if (now - lastOffer < 320) return;
+  const item = Number(selector.value);
+  const result = offerFood(active, target.id, target.kind, item);
+  if (!result) return;
+  lastOffer = now;
+  target.hits = result.progress;
+  renderFood();
+  const name = varieties[target.kind][0];
+  if (result.tamed) {
+    active.coins += 8 + (wildHitsToTame(target.kind) - 3) * 4;
+    saveUpdate(name + ' joined your collection!');
+  } else {
+    message(name + ' accepted ' + foods[item][0] + ' · ' + result.progress + '/' + result.needed + ' trust.');
+    persist().catch(error => message('Save failed. ' + error.message));
+  }
 }
 
 byId('create').addEventListener('submit', async event => {
@@ -425,7 +458,7 @@ byId('create').addEventListener('submit', async event => {
   busy = true;
   const world = {
     id: crypto.randomUUID(), name: byId('name').value.trim() || 'Canopy Camp',
-    seed: crypto.getRandomValues(new Uint32Array(1))[0], ...camp, health: maxHealth, tamed: [], rules: 5
+    seed: crypto.getRandomValues(new Uint32Array(1))[0], ...camp, health: maxHealth, tamed: [], rules: 6
   };
   active = world;
   worlds.push(world);
@@ -463,7 +496,7 @@ for (const link of document.querySelectorAll('[data-save-world]')) {
 }
 
 document.addEventListener('keydown', event => {
-  if (!active || byId('play').hidden || (event.code === 'Space' && document.activeElement?.tagName === 'BUTTON')) return;
+  if (!active || byId('play').hidden || ['SELECT', 'INPUT'].includes(document.activeElement?.tagName) || (event.code === 'Space' && document.activeElement?.tagName === 'BUTTON')) return;
   if (!/^(Key[WASD]|Arrow(Left|Right|Up|Down)|Shift(Left|Right)|Space)$/.test(event.code)) return;
   event.preventDefault();
   if (event.code === 'Space' && !event.repeat) tame();

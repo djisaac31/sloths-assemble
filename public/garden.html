@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Garden | Sloths Assemble</title>
+  <link rel="stylesheet" href="/game.css?v=34">
+  <link rel="stylesheet" href="/menu.css">
+  <script type="module" src="/garden.js?v=34"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <strong>Sloths Assemble</strong>
+      <nav class="lobby-menu" aria-label="Game menu">
+        <a href="/">Home</a>
+        <a href="/game.html?tab=start">Start Game</a>
+        <a href="/game.html?tab=continue">Continue Game</a>
+        <a href="/garden.html" aria-current="page">Garden</a>
+        <a href="/shop.html">Battle Shop</a>
+        <a href="/collection.html">Sloth Dex</a>
+      </nav>
+    </header>
+    <section>
+      <h1>Garden</h1>
+      <p>Every world starts with one plant. It grows food every 8 seconds and holds up to five harvests.</p>
+      <p id="gardenStatus" role="status">Loading saved worlds…</p>
+      <p id="gardenEmpty" hidden><a href="/game.html?tab=start">Create a world to start your garden.</a></p>
+      <div id="gardenContent" hidden>
+        <label for="gardenWorld">Saved world</label>
+        <select id="gardenWorld"></select>
+        <article class="garden-plant">
+          <span class="garden-icon" aria-hidden="true">🪴</span>
+          <div>
+            <h2>Forest Berry Plant</h2>
+            <p>It grows Forest Berries, with Canopy Crunch every fifth harvest.</p>
+            <p id="plantTimer"></p>
+            <button type="button" id="harvest">Harvest food</button>
+          </div>
+        </article>
+        <h2>Food bag</h2>
+        <ul class="stats" id="gardenBag"></ul>
+        <p>Use your food to earn trust from wild sloths. Fettuccine Alfredo comes from <a href="/shop.html">Battle Shop packs</a>.</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

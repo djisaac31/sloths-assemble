@@ -4,6 +4,7 @@ const { practiceOpponent, startAI, orderAI } = require('./training-ai');
 const { resolveLineup } = require('./lineups');
 const rooms = new Map();
 const pendingResults = new Map();
+const savingResults = new Set();
 const catalogue = import('./public/world-data.mjs');
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const holdMinimumMs = 10_000;
@@ -21,7 +22,35 @@ const rosterPowers = new Map([
   ['Dusk Chorus', { rally: 4200, range: 20 }], ['Sunbeam Mend', { heal: 32, range: 16 }],
   ['Mist Ward', { guard: 4000, heal: 8, range: 17 }], ['Starfall', { damage: 25, range: 19 }],
   ['Golden Edict', { rally: 5200, guard: 2100, range: 16 }], ['Regal Rush', { dash: 3600, rally: 3600, range: 14 }],
-  ['Glimmer Shield', { guard: 4400, range: 18 }], ['Mirror Bloom', { guard: 3000, heal: 20, range: 14 }]
+  ['Glimmer Shield', { guard: 4400, range: 18 }], ['Mirror Bloom', { guard: 3000, heal: 20, range: 14 }],
+  ['Twig Tuck', { guard: 3000, range: 13 }],
+  ['Clover Poultice', { heal: 10, range: 14 }],
+  ['Nutkin Skip', { dash: 2500, range: 15 }],
+  ['Maple Shell', { guard: 3700, range: 16 }],
+  ['Reed Sprint', { dash: 3600, range: 17 }],
+  ['Bramble Salve', { heal: 17, range: 18 }],
+  ['Creek Screen', { guard: 4000, range: 19 }],
+  ['Birch Flick', { damage: 13, range: 12 }],
+  ['Coral Spike', { damage: 17, range: 13 }],
+  ['Opal Barrier', { guard: 4300, range: 14 }],
+  ['Rain Remedy', { heal: 23, range: 15 }],
+  ['Quartz Glide', { dash: 4100, range: 16 }],
+  ['Cinder Shower', { damage: 21, range: 17 }],
+  ['Marsh Bastion', { guard: 4900, range: 18 }],
+  ['Frost Rush', { dash: 4300, range: 19 }],
+  ['Dawn Poultice', { heal: 27, range: 12 }],
+  ['Pulse Wave', { damage: 24, range: 13 }],
+  ['Chromatic Veil', { guard: 5100, range: 14 }],
+  ['Zephyr Charge', { dash: 4700, range: 15 }],
+  ['Solstice Hymn', { rally: 4600, range: 16 }],
+  ['Moonglass Remedy', { heal: 33, range: 17 }],
+  ['Thunder Arc', { damage: 28, range: 18 }],
+  ['Astral Flare', { damage: 30, range: 19 }],
+  ['Lotus Sanctuary', { heal: 37, range: 12 }],
+  ['Forge Command', { rally: 5500, range: 13 }],
+  ['Sovereign Bulwark', { guard: 5600, range: 14 }],
+  ['Snowpetal Aura', { heal: 39, range: 15 }],
+  ['Roseshard Volley', { damage: 32, range: 16 }]
 ]);
 
 function holdLocked(unit, now) { return unit.holding && unit.holdUntil > now; }
@@ -57,11 +86,15 @@ function fireBreath(room, unit, now) {
   return true;
 }
 
-function saveResult(result, record) {
-  try { record(result); pendingResults.delete(result.matchId); }
+async function saveResult(result, record) {
+  if (savingResults.has(result.matchId)) return;
+  savingResults.add(result.matchId);
+  try { await record(result); pendingResults.delete(result.matchId); }
   catch (error) {
     if (!pendingResults.has(result.matchId)) console.error('Could not save PvP result. Retrying:', error.message);
     pendingResults.set(result.matchId, { result, record });
+  } finally {
+    savingResults.delete(result.matchId);
   }
 }
 
@@ -229,8 +262,8 @@ async function battleApi({ req, res, pathname, session, sendJson, readBody, read
       return fail(400, 'Each battle slot needs one solo sloth or a squad of 2–10 sloths.');
     }
     const data = await catalogue;
+    const worlds = (await readUsers()).find(user => user.id === session.userId)?.worlds || [];
     if (room.phase !== 'lobby' || room.players[side]?.id !== session.userId) return fail(409, 'The lobby changed.');
-    const worlds = readUsers().find(user => user.id === session.userId)?.worlds || [];
     const squad = resolveLineup(groups, worlds, room.limit, data);
     if (!squad) return fail(400, 'Choose different sloths you currently own.');
     room.players[side].squad = squad;

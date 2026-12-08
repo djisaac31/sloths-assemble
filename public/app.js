@@ -112,5 +112,12 @@ form.addEventListener('submit', async event => {
 });
 
 request('/api/me')
-  .then(data => updateAccountUI(data.user))
+  .then(data => {
+    updateAccountUI(data.user);
+    if (data.storage === 'guest-only') {
+      accountButton.hidden = true;
+      heroLogin.hidden = true;
+      document.querySelector('#guestOnlyNotice').hidden = false;
+    }
+  })
   .catch(() => updateAccountUI(null));

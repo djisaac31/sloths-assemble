@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Play | Sloths Assemble</title>
-  <link rel="stylesheet" href="/game.css?v=26">
+  <link rel="stylesheet" href="/game.css?v=34">
   <link rel="stylesheet" href="/menu.css">
-  <script type="module" src="/game.js?v=30"></script>
+  <script type="module" src="/game.js?v=34"></script>
 </head>
 <body>
   <main>
@@ -17,6 +17,7 @@
         <a data-save-world data-mode="start" href="/game.html?tab=start&amp;v=13">Start Game <small>Create a world</small></a>
         <a data-save-world data-mode="continue" href="/game.html?tab=continue&amp;v=13">Continue Game <small>Load a world</small></a>
         <a data-save-world href="/collection.html?v=13">Sloth Dex <small>View your sloths</small></a>
+        <a id="gardenLink" data-save-world href="/garden.html">Garden <small>Harvest food</small></a>
         <a id="shopLink" data-save-world href="/shop.html">Battle Shop <small>Buy packs</small></a>
         <a data-save-world href="/combine.html">Combine <small>Squads and food</small></a>
         <a data-save-world href="/host.html?v=13">Host <small>Create a PvP room</small></a>
@@ -66,16 +67,17 @@
         <button type="button" data-key="KeyW" aria-label="Walk forward">↑</button>
         <button type="button" data-key="KeyS" aria-label="Walk backwards">↓</button>
         <button type="button" data-key="ArrowRight" aria-label="Turn right">↷</button>
-        <button type="button" id="tame">Attack</button>
+        <label for="tameFood">Taming food</label> <select id="tameFood"></select>
+        <button type="button" id="tame">Offer Food</button>
       </div>
+      <p id="gameStatus" role="status"></p>
       </div>
-      <p>WASD to move, Shift to sprint, and Space to attack. Click the view to look with your mouse, or use the arrow keys. On the map, the yellow square marks camp.</p>
+      <p>WASD to move, Shift to sprint, and Space to offer the selected food when you are close to a wild sloth. Stronger food earns more trust. Click the view to look with your mouse, or use the arrow keys. On the map, the yellow square marks camp.</p>
       <button id="restCamp" type="button">Rest at Camp</button>
       <p><strong id="coins"></strong></p>
       <h2>Sloth collection <span id="count"></span></h2>
       <ul id="collection"></ul>
       <div id="slothStats" hidden></div>
-      <p id="gameStatus" role="status"></p>
     </section>
     <p id="status" role="status"></p>
   </main>

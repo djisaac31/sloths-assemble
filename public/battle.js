@@ -1,4 +1,4 @@
-import { api, loadWorlds, ownsSloth, slothStats } from './world-data.mjs?v=30';
+import { api, loadWorlds, ownsSloth, slothStats } from './world-data.mjs?v=33';
 
 const byId = id => document.getElementById(id);
 const form = byId('roomForm');

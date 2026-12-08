@@ -1,7 +1,7 @@
 export const maxHealth = 100;
 export const camp = { x: 3.5, y: 3.5, angle: 0 };
-const aggressive = new Set([3, 5, 6, 7, 11, 14]);
-const defensive = new Set([2, 8, 12, 15]);
+const aggressive = new Set([3, 5, 6, 7, 11, 14, 72, 76, 80, 81, 82, 84, 87]);
+const defensive = new Set([2, 8, 12, 15, 64, 69, 73, 77, 78, 83, 85]);
 
 export function temperament(kind) {
   return aggressive.has(kind) ? 'Aggressive' : defensive.has(kind) ? 'Defensive' : 'Peaceful';

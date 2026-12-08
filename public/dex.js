@@ -1,5 +1,5 @@
 import { api, countDefeats, fusionRecipes, loadWorlds, levels, ownsSloth, rarityOrder, slothKind, slothStats,
-  spawnTables, totalWildEncounters, validSlothId, varieties, wildIds } from './world-data.mjs?v=30';
+  spawnTables, totalWildEncounters, validSlothId, varieties, wildIds } from './world-data.mjs?v=33';
 import { journalProgress } from './journal.mjs?v=30';
 import { dexMatches } from './dex-search.mjs?v=30';
 

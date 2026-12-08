@@ -46,3 +46,8 @@ select { font: inherit; padding: .45rem; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .6rem; padding: 0; list-style: none; }
 .stats > * { display: grid; gap: .2rem; background: #e6efdf; border-radius: .45rem; padding: .65rem .8rem; overflow-wrap: anywhere; }
 .stats dd { margin: 0; font-size: 1.4rem; font-weight: 800; }
+.garden-plant { display: flex; flex-wrap: wrap; align-items: center; gap: 1.25rem; margin-block: 1.2rem; padding: 1rem; border-radius: .75rem; background: #e6efdf; }
+.garden-icon { display: grid; place-items: center; width: 7rem; aspect-ratio: 1; border-radius: .75rem; background: #d3e6ba; font-size: 4rem; }
+.garden-plant h2 { margin: 0; }
+#gameStatus { margin: .4rem 0; }
+#viewport:fullscreen #gameStatus, #viewport.expanded #gameStatus { color: #eef5dd; }

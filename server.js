@@ -7,21 +7,30 @@ const { resolveLineup } = require('./lineups');
 const { dataDirectory, writeJson } = require('./storage');
 const { leaderboardStore } = require('./leaderboard');
 const worldData = import('./public/world-data.mjs');
+const gardenData = import('./public/garden-data.mjs');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const DATA_DIR = dataDirectory(process.env, path.join(__dirname, 'data'));
-const USERS_FILE = path.join(DATA_DIR, 'users.json');
-const leaderboard = leaderboardStore(DATA_DIR);
+const database = process.env.DATABASE_URL
+  ? require('./postgres-storage').postgresStorage(process.env.DATABASE_URL)
+  : null;
+const GUEST_ONLY = !database && (process.env.GUEST_ONLY === 'true' || (process.env.RENDER === 'true' && !process.env.DATA_DIR));
+const DATA_DIR = GUEST_ONLY || database ? null : dataDirectory(process.env, path.join(__dirname, 'data'));
+const USERS_FILE = DATA_DIR ? path.join(DATA_DIR, 'users.json') : null;
+const leaderboard = GUEST_ONLY ? null : leaderboardStore(DATA_DIR, database);
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7;
 const sessions = new Map();
 const attempts = new Map();
 
-fs.mkdirSync(DATA_DIR, { recursive: true });
-if (!fs.existsSync(USERS_FILE)) writeJson(USERS_FILE, []);
+if (DATA_DIR) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  if (!fs.existsSync(USERS_FILE)) writeJson(USERS_FILE, []);
+} else if (GUEST_ONLY) {
+  console.log('Render guest mode: progress is stored in each player’s browser. Set DATABASE_URL to enable accounts.');
+}
 
 function sendJson(res, status, value) {
   const body = JSON.stringify(value);
@@ -49,11 +58,15 @@ function readBody(req) {
 }
 
 function readUsers() {
-  return JSON.parse(fs.readFileSync(USERS_FILE, 'utf8'));
+  return database ? database.read('users', []) : JSON.parse(fs.readFileSync(USERS_FILE, 'utf8'));
 }
 
-function writeUsers(users) {
-  writeJson(USERS_FILE, users);
+async function updateUsers(change) {
+  if (database) return database.update('users', [], change);
+  const users = readUsers();
+  const result = change(users);
+  if (result !== false) writeJson(USERS_FILE, users);
+  return result;
 }
 
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
@@ -121,15 +134,24 @@ function rateLimited(req) {
 }
 
 async function handleApi(req, res, pathname) {
+  if (GUEST_ONLY) {
+    if (req.method === 'GET' && pathname === '/api/health') {
+      return sendJson(res, 200, { ok: true, storage: 'guest-only' });
+    }
+    if (req.method === 'GET' && pathname === '/api/me') {
+      return sendJson(res, 200, { user: null, storage: 'guest-only' });
+    }
+    return sendJson(res, 503, { error: 'This server is in guest mode. Accounts, online battles, and rankings require persistent storage.' });
+  }
   if (pathname.startsWith('/api/battle/')) {
     return battleApi({ req, res, pathname, session: sessionFromRequest(req), sendJson, readBody, readUsers, allowedOrigin, recordResult: leaderboard.record });
   }
-  if (pathname === '/api/leaderboard' && req.method === 'GET') return sendJson(res, 200, leaderboard.rankings());
+  if (pathname === '/api/leaderboard' && req.method === 'GET') return sendJson(res, 200, await leaderboard.rankings());
   if (pathname === '/api/lineups') {
     const session = sessionFromRequest(req);
     if (!session) return sendJson(res, 401, { error: 'Log in to use saved lineups.' });
     if (req.method === 'GET') {
-      const user = readUsers().find(item => item.id === session.userId);
+      const user = (await readUsers()).find(item => item.id === session.userId);
       return sendJson(res, 200, { lineups: user?.lineups || [] });
     }
     if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed.' });
@@ -138,29 +160,30 @@ async function handleApi(req, res, pathname) {
     const name = typeof body?.name === 'string' ? body.name.trim() : '';
     if (!name || name.length > 32) return sendJson(res, 400, { error: 'Enter a lineup name up to 32 characters.' });
     const data = await worldData;
-    const users = readUsers();
-    const user = users.find(item => item.id === session.userId);
-    if (!user) return sendJson(res, 401, { error: 'Log in to save your lineup.' });
-    const lineups = user.lineups ||= [];
-    const index = lineups.findIndex(entry => entry.name.toLowerCase() === name.toLowerCase());
-    if (body.action === 'remove') {
-      if (index >= 0) lineups.splice(index, 1);
-    } else {
-      const lineup = resolveLineup(body.groups, user.worlds || [], 10, data);
-      if (!lineup) return sendJson(res, 400, { error: 'Choose different sloths you currently own.' });
-      if (index < 0 && lineups.length >= 6) return sendJson(res, 409, { error: 'You can save up to six lineups.' });
-      const entry = { name, groups: lineup.map(group => group.map(sloth => sloth.pick)) };
-      if (index < 0) lineups.push(entry);
-      else lineups[index] = entry;
-    }
-    writeUsers(users);
-    return sendJson(res, 200, { lineups });
+    const response = await updateUsers(users => {
+      const user = users.find(item => item.id === session.userId);
+      if (!user) return [401, { error: 'Log in to save your lineup.' }];
+      const lineups = user.lineups ||= [];
+      const index = lineups.findIndex(entry => entry.name.toLowerCase() === name.toLowerCase());
+      if (body.action === 'remove') {
+        if (index >= 0) lineups.splice(index, 1);
+      } else {
+        const lineup = resolveLineup(body.groups, user.worlds || [], 10, data);
+        if (!lineup) return [400, { error: 'Choose different sloths you currently own.' }];
+        if (index < 0 && lineups.length >= 6) return [409, { error: 'You can save up to six lineups.' }];
+        const entry = { name, groups: lineup.map(group => group.map(sloth => sloth.pick)) };
+        if (index < 0) lineups.push(entry);
+        else lineups[index] = entry;
+      }
+      return [200, { lineups }];
+    });
+    return sendJson(res, ...response);
   }
   if (pathname === '/api/journal') {
     const session = sessionFromRequest(req);
     if (!session) return sendJson(res, 401, { error: 'Log in again to sync your journal.' });
     if (req.method === 'GET') {
-      const user = readUsers().find(item => item.id === session.userId);
+      const user = (await readUsers()).find(item => item.id === session.userId);
       return sendJson(res, 200, { pin: user?.journalPin ?? null });
     }
     if (req.method === 'PUT') {
@@ -171,43 +194,68 @@ async function handleApi(req, res, pathname) {
       if (pin !== null && (!Number.isInteger(pin) || pin < 0 || pin >= varieties.length)) {
         return sendJson(res, 400, { error: 'Choose a valid Dex entry.' });
       }
-      const users = readUsers();
-      const user = users.find(item => item.id === session.userId);
-      if (!user) return sendJson(res, 401, { error: 'Log in again to sync your journal.' });
-      user.journalPin = pin;
-      writeUsers(users);
-      return sendJson(res, 200, { pin });
+      const response = await updateUsers(users => {
+        const user = users.find(item => item.id === session.userId);
+        if (!user) return [401, { error: 'Log in again to sync your journal.' }];
+        user.journalPin = pin;
+        return [200, { pin }];
+      });
+      return sendJson(res, ...response);
     }
     return sendJson(res, 405, { error: 'Method not allowed.' });
   }
-  if (pathname === '/api/health' && req.method === 'GET') return sendJson(res, 200, { ok: true });
+  if (pathname === '/api/health' && req.method === 'GET') {
+    if (database) await database.read('users', []);
+    return sendJson(res, 200, { ok: true, storage: database ? 'postgres' : 'disk' });
+  }
 
   if (pathname === '/api/me' && req.method === 'GET') {
     const session = sessionFromRequest(req);
     return sendJson(res, 200, { user: session ? { username: session.username } : null });
   }
 
+  if (pathname === '/api/garden/harvest' && req.method === 'POST') {
+    const session = sessionFromRequest(req);
+    if (!session) return sendJson(res, 401, { error: 'Log in again to harvest.' });
+    if (!allowedOrigin(req)) return sendJson(res, 403, { error: 'Request blocked.' });
+    const body = await readBody(req);
+    const { harvestGarden } = await gardenData;
+    const response = await updateUsers(users => {
+      const user = users.find(item => item.id === session.userId);
+      const world = user?.worlds?.find(item => item.id === body?.id);
+      if (!world) return [404, { error: 'Saved world not found.' }];
+      const yields = harvestGarden(world);
+      return [200, { world, yields }];
+    });
+    return sendJson(res, ...response);
+  }
+
   if (pathname === '/api/worlds') {
     const session = sessionFromRequest(req);
     if (!session) return sendJson(res, 401, { error: 'Log in again to access your worlds.' });
     if (req.method === 'GET') {
-      const user = readUsers().find(item => item.id === session.userId);
+      const user = (await readUsers()).find(item => item.id === session.userId);
       return sendJson(res, 200, { worlds: user?.worlds || [] });
     }
     if (req.method === 'PUT') {
       if (!allowedOrigin(req)) return sendJson(res, 403, { error: 'Request blocked.' });
       const world = await readBody(req);
-      if (!validWorld(world, await worldData)) return sendJson(res, 400, { error: 'Invalid world save.' });
-      const users = readUsers();
-      const user = users.find(item => item.id === session.userId);
-      if (!user) return sendJson(res, 401, { error: 'Log in again to save.' });
-      const worlds = user.worlds ||= [];
-      const index = worlds.findIndex(item => item.id === world.id);
-      if (index < 0 && worlds.length >= 12) return sendJson(res, 409, { error: 'World limit reached.' });
-      if (index < 0) worlds.push(world);
-      else worlds[index] = world;
-      writeUsers(users);
-      return sendJson(res, 200, { ok: true });
+      if (!validWorld(world, await worldData, await gardenData)) return sendJson(res, 400, { error: 'Invalid world save.' });
+      const response = await updateUsers(users => {
+        const user = users.find(item => item.id === session.userId);
+        if (!user) return [401, { error: 'Log in again to save.' }];
+        const worlds = user.worlds ||= [];
+        const index = worlds.findIndex(item => item.id === world.id);
+        if (index < 0 && worlds.length >= 12) return [409, { error: 'World limit reached.' }];
+        const garden = worlds[index]?.garden;
+        if (world.garden?.nextAt !== garden?.nextAt || world.garden?.cycle !== garden?.cycle) {
+          return [409, { error: 'This garden changed. Reopen the world before saving.' }];
+        }
+        if (index < 0) worlds.push(world);
+        else worlds[index] = world;
+        return [200, { ok: true }];
+      });
+      return sendJson(res, ...response);
     }
   }
 
@@ -222,12 +270,14 @@ async function handleApi(req, res, pathname) {
     const password = String(body.password || '');
     if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) return sendJson(res, 400, { error: 'Username must be 3–20 letters, numbers, or underscores.' });
     if (password.length < 8 || password.length > 128) return sendJson(res, 400, { error: 'Password must be 8–128 characters.' });
-    const users = readUsers();
-    if (users.some(user => user.normalized === normalized)) return sendJson(res, 409, { error: 'That username is already taken.' });
     const passwordData = hashPassword(password);
     const user = { id: crypto.randomUUID(), username, normalized, ...passwordData, createdAt: new Date().toISOString() };
-    users.push(user);
-    writeUsers(users);
+    const created = await updateUsers(users => {
+      if (users.some(item => item.normalized === normalized)) return false;
+      users.push(user);
+      return true;
+    });
+    if (!created) return sendJson(res, 409, { error: 'That username is already taken.' });
     createSession(res, user);
     return sendJson(res, 201, { user: { username: user.username } });
   }
@@ -236,7 +286,7 @@ async function handleApi(req, res, pathname) {
     const body = await readBody(req);
     const normalized = String(body.username || '').trim().toLowerCase();
     const password = String(body.password || '');
-    const user = readUsers().find(item => item.normalized === normalized);
+    const user = (await readUsers()).find(item => item.normalized === normalized);
     if (!user || !verifyPassword(password, user.salt, user.hash)) return sendJson(res, 401, { error: 'Username or password is incorrect.' });
     createSession(res, user);
     return sendJson(res, 200, { user: { username: user.username } });
@@ -250,7 +300,7 @@ async function handleApi(req, res, pathname) {
   sendJson(res, 404, { error: 'Not found.' });
 }
 
-function validWorld(world, catalogue) {
+function validWorld(world, catalogue, garden) {
   const capacity = catalogue.totalWildEncounters + catalogue.fusionRecipes.length;
   return world && typeof world.id === 'string' && /^[a-f0-9-]{36}$/.test(world.id) &&
     typeof world.name === 'string' && world.name.trim().length > 0 && world.name.length <= 32 &&
@@ -263,22 +313,31 @@ function validWorld(world, catalogue) {
     (world.rolls === undefined || (Array.isArray(world.rolls) && world.rolls.length === catalogue.levels.length &&
       world.rolls.every(used => Number.isInteger(used) && used >= 0 && used <= catalogue.rollsPerBiome))) &&
     world.tamed.every(id => catalogue.validSlothId(id) && catalogue.worldHasRolled(world, id)) &&
-    (world.rules === undefined || [2, 3, 4, 5].includes(world.rules)) &&
+    (world.rules === undefined || [2, 3, 4, 5, 6].includes(world.rules)) &&
     (world.level === undefined || (Number.isInteger(world.level) && world.level >= 0 && world.level <= 3)) &&
     (world.coins === undefined || (Number.isInteger(world.coins) && world.coins >= 0 && world.coins <= 10000)) &&
     (!(world.rules >= 3) || (world.level ?? 0) <= catalogue.unlockedLevel(world)) &&
     (world.sold === undefined || (Array.isArray(world.sold) && world.sold.length <= capacity &&
       new Set(world.sold).size === world.sold.length && world.sold.every(id => world.tamed.includes(id)))) &&
+    (world.garden === undefined || (world.garden && Number.isSafeInteger(world.garden.nextAt) &&
+      Number.isInteger(world.garden.cycle) && world.garden.cycle >= 0 && world.garden.cycle < 5)) &&
+    (world.trust === undefined || (world.trust && typeof world.trust === 'object' && !Array.isArray(world.trust) &&
+      Object.entries(world.trust).every(([key, progress]) => {
+        const id = Number(key);
+        return String(id) === key && catalogue.isWildId(id) && catalogue.worldHasRolled(world, id) &&
+          !world.tamed.includes(id) && Number.isInteger(progress) && progress > 0 &&
+          progress < garden.trustNeeded(catalogue.slothKind(world, id));
+      }))) &&
     (world.food === undefined || (Array.isArray(world.food) && [7, 18].includes(world.food.length) &&
       world.food.every(count => Number.isInteger(count) && count >= 0 && count <= 1000))) &&
     (world.armourBag === undefined || (Array.isArray(world.armourBag) && world.armourBag.length === 4 &&
       world.armourBag.every(count => Number.isInteger(count) && count >= 0 && count <= 1000))) &&
     (world.equipped === undefined || (world.equipped && typeof world.equipped === 'object' && !Array.isArray(world.equipped) &&
-      Object.entries(world.equipped).every(([id, gear]) => /^(0|[1-9][0-9]?)$/.test(id) &&
+      Object.entries(world.equipped).every(([id, gear]) => /^(0|[1-9][0-9]*)$/.test(id) &&
         world.tamed.includes(Number(id)) && !world.sold?.includes(Number(id)) &&
         Number.isInteger(gear) && gear >= 0 && gear < 4))) &&
     (world.meals === undefined || (world.meals && typeof world.meals === 'object' && !Array.isArray(world.meals) &&
-      Object.entries(world.meals).every(([id, items]) => /^(0|[1-9][0-9]?)$/.test(id) &&
+      Object.entries(world.meals).every(([id, items]) => /^(0|[1-9][0-9]*)$/.test(id) &&
         world.tamed.includes(Number(id)) && Array.isArray(items) && items.length <= 20 &&
         items.every(item => Number.isInteger(item) && item >= 0 && item < 18)))) &&
     (world.squads === undefined || (Array.isArray(world.squads) && world.squads.length <= 10 &&
