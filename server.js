@@ -218,17 +218,21 @@ async function handleApi(req, res, pathname) {
     return sendJson(res, 200, { user: session ? { username: session.username } : null });
   }
 
-  if (pathname === '/api/garden/harvest' && req.method === 'POST') {
+  if (['/api/garden/harvest', '/api/garden/buy'].includes(pathname) && req.method === 'POST') {
     const session = sessionFromRequest(req);
     if (!session) return sendJson(res, 401, { error: 'Log in again to harvest.' });
     if (!allowedOrigin(req)) return sendJson(res, 403, { error: 'Request blocked.' });
     const body = await readBody(req);
-    const { harvestGarden } = await gardenData;
+    const { harvestGarden, harvestAllPots, buyGardenPot } = await gardenData;
     const response = await updateUsers(users => {
       const user = users.find(item => item.id === session.userId);
       const world = user?.worlds?.find(item => item.id === body?.id);
       if (!world) return [404, { error: 'Saved world not found.' }];
-      const yields = harvestGarden(world);
+      if (pathname === '/api/garden/buy') {
+        if (!buyGardenPot(world)) return [409, { error: 'You need more coins or already have the maximum number of pots.' }];
+        return [200, { world }];
+      }
+      const yields = body.pot === 'all' ? harvestAllPots(world) : harvestGarden(world, Date.now(), body.pot ?? 0);
       return [200, { world, yields }];
     });
     return sendJson(res, ...response);
@@ -244,15 +248,19 @@ async function handleApi(req, res, pathname) {
     if (req.method === 'PUT') {
       if (!allowedOrigin(req)) return sendJson(res, 403, { error: 'Request blocked.' });
       const world = await readBody(req);
-      if (!validWorld(world, await worldData, await gardenData)) return sendJson(res, 400, { error: 'Invalid world save.' });
+      const gardenRules = await gardenData;
+      if (!validWorld(world, await worldData, gardenRules)) return sendJson(res, 400, { error: 'Invalid world save.' });
       const response = await updateUsers(users => {
         const user = users.find(item => item.id === session.userId);
         if (!user) return [401, { error: 'Log in again to save.' }];
         const worlds = user.worlds ||= [];
         const index = worlds.findIndex(item => item.id === world.id);
         if (index < 0 && worlds.length >= 12) return [409, { error: 'World limit reached.' }];
-        const garden = worlds[index]?.garden;
-        if (world.garden?.nextAt !== garden?.nextAt || world.garden?.cycle !== garden?.cycle) {
+        const { gardenPots } = gardenRules;
+        const previous = gardenPots(worlds[index] || {});
+        const current = gardenPots(world);
+        if (current.length !== previous.length || current.some((pot, i) =>
+          pot?.nextAt !== previous[i]?.nextAt || pot?.cycle !== previous[i]?.cycle)) {
           return [409, { error: 'This garden changed. Reopen the world before saving.' }];
         }
         if (index < 0) worlds.push(world);
@@ -322,6 +330,9 @@ function validWorld(world, catalogue, garden) {
     (world.rolls === undefined || (Array.isArray(world.rolls) && world.rolls.length === catalogue.levels.length &&
       world.rolls.every(used => Number.isInteger(used) && used >= 0 && used <= catalogue.rollsPerBiome))) &&
     world.tamed.every(id => catalogue.validSlothId(id) && catalogue.worldHasRolled(world, id)) &&
+    (world.defeated === undefined || (Array.isArray(world.defeated) &&
+      world.defeated.length <= catalogue.totalWildEncounters && new Set(world.defeated).size === world.defeated.length &&
+      world.defeated.every(id => catalogue.isWildId(id) && catalogue.worldHasRolled(world, id) && !world.tamed.includes(id)))) &&
     (world.rules === undefined || [2, 3, 4, 5, 6].includes(world.rules)) &&
     (world.level === undefined || (Number.isInteger(world.level) && world.level >= 0 && world.level <= 3)) &&
     (world.coins === undefined || (Number.isInteger(world.coins) && world.coins >= 0 && world.coins <= 10000)) &&
@@ -329,15 +340,18 @@ function validWorld(world, catalogue, garden) {
     (world.sold === undefined || (Array.isArray(world.sold) && world.sold.length <= capacity &&
       new Set(world.sold).size === world.sold.length && world.sold.every(id => world.tamed.includes(id)))) &&
     (world.garden === undefined || (world.garden && Number.isSafeInteger(world.garden.nextAt) &&
-      Number.isInteger(world.garden.cycle) && world.garden.cycle >= 0 && world.garden.cycle < 5)) &&
+      Number.isInteger(world.garden.cycle) && world.garden.cycle >= 0 && world.garden.cycle < 5 &&
+      (world.garden.pots === undefined || (Array.isArray(world.garden.pots) && world.garden.pots.length < garden.potLimit &&
+        world.garden.pots.every(pot => pot && Number.isSafeInteger(pot.nextAt) &&
+          Number.isInteger(pot.cycle) && pot.cycle >= 0 && pot.cycle < 5))))) &&
     (world.trust === undefined || (world.trust && typeof world.trust === 'object' && !Array.isArray(world.trust) &&
       Object.entries(world.trust).every(([key, progress]) => {
         const id = Number(key);
         return String(id) === key && catalogue.isWildId(id) && catalogue.worldHasRolled(world, id) &&
-          !world.tamed.includes(id) && Number.isInteger(progress) && progress > 0 &&
+          !catalogue.encounterResolved(world, id) && Number.isInteger(progress) && progress > 0 &&
           progress < garden.trustNeeded(catalogue.slothKind(world, id));
       }))) &&
-    (world.food === undefined || (Array.isArray(world.food) && [7, 18].includes(world.food.length) &&
+    (world.food === undefined || (Array.isArray(world.food) && [7, 18, catalogue.foods.length].includes(world.food.length) &&
       world.food.every(count => Number.isInteger(count) && count >= 0 && count <= 1000))) &&
     (world.armourBag === undefined || (Array.isArray(world.armourBag) && world.armourBag.length === 4 &&
       world.armourBag.every(count => Number.isInteger(count) && count >= 0 && count <= 1000))) &&
@@ -348,7 +362,7 @@ function validWorld(world, catalogue, garden) {
     (world.meals === undefined || (world.meals && typeof world.meals === 'object' && !Array.isArray(world.meals) &&
       Object.entries(world.meals).every(([id, items]) => /^(0|[1-9][0-9]*)$/.test(id) &&
         world.tamed.includes(Number(id)) && Array.isArray(items) && items.length <= 20 &&
-        items.every(item => Number.isInteger(item) && item >= 0 && item < 18)))) &&
+        items.every(item => Number.isInteger(item) && item >= 0 && item < catalogue.foods.length)))) &&
     (world.squads === undefined || (Array.isArray(world.squads) && world.squads.length <= 10 &&
       world.squads.every(squad => squad && typeof squad.id === 'string' && /^[a-f0-9-]{36}$/.test(squad.id) &&
         typeof squad.name === 'string' && squad.name.trim().length > 0 && squad.name.length <= 32 &&

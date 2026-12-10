@@ -1,4 +1,4 @@
-import { armour, armourPacks, foods, packs, slothStats, slothKind, ownsSloth, fusionRecipes, isWildId, exclusiveSquads } from './world-data.mjs?v=36';
+import { armour, armourPacks, foods, packs, slothStats, slothKind, ownsSloth, fusionRecipes, isWildId, exclusiveSquads } from './world-data.mjs?v=39';
 
 export function prepareShop(world) {
   world.sold ??= [];

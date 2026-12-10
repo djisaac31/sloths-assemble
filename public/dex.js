@@ -1,5 +1,6 @@
+import { slothPixels } from './sloth-art.mjs?v=41';
 import { api, countDefeats, fusionRecipes, loadWorlds, levels, ownsSloth, rarityOrder, slothKind, slothStats,
-  spawnTables, totalWildEncounters, validSlothId, varieties, wildIds } from './world-data.mjs?v=33';
+  spawnTables, totalWildEncounters, validSlothId, varieties, wildIds } from './world-data.mjs?v=39';
 import { journalProgress } from './journal.mjs?v=30';
 import { dexMatches } from './dex-search.mjs?v=30';
 
@@ -27,44 +28,20 @@ function portrait(canvas, kind, visible) {
     ctx.fillStyle = color;
     ctx.fillRect(x, y, w, h);
   };
-  const fur = visible ? varieties[kind][1] : '#102520';
-  fill('#0d211d', 10, 34, 30, 3);
-  fill(fur, 9, 15, 30, 17);
-  fill(fur, 12, 9, 24, 26);
-  fill(fur, 17, 7, 14, 4);
-  fill(fur, 6, 24, 8, 8);
-  fill(fur, 34, 24, 8, 8);
+  const scale = Math.min(canvas.width, canvas.height) / 17;
+  const left = (canvas.width - scale * 16) / 2;
+  for (const [x, y, w, h, shade] of slothPixels[visible ? kind : 0]) {
+    const start = Math.round(left + x * scale);
+    const top = Math.round((y + 1) * scale);
+    fill(visible ? shade : '#102520', start, top,
+      Math.round(left + (x + w) * scale) - start, Math.round((y + h + 1) * scale) - top);
+  }
   if (!visible) {
-    fill('#b4c7b9', 21, 14, 7, 2);
-    fill('#b4c7b9', 27, 16, 2, 4);
-    fill('#b4c7b9', 23, 20, 5, 2);
-    fill('#b4c7b9', 23, 22, 2, 3);
-    fill('#b4c7b9', 23, 28, 2, 2);
-    return;
-  }
-  fill('#f4d8ac', 13, 14, 22, 13);
-  fill('#f4d8ac', 16, 12, 16, 17);
-  fill('#694736', 14, 17, 7, 5);
-  fill('#694736', 27, 17, 7, 5);
-  fill('#1e211c', 17, 18, 3, 3);
-  fill('#1e211c', 28, 18, 3, 3);
-  fill('#64453a', 22, 21, 4, 3);
-  fill('#64453a', 21, 26, 6, 1);
-  for (const x of [7, 10, 13, 34, 37, 40]) fill('#eed1a3', x, 30, 1, 4);
-  if (kind === 30) {
-    fill('#f0d762', 18, 8, 5, 4);
-    fill('#eb7775', 23, 8, 5, 4);
-    fill('#8bf2b2', 28, 8, 4, 4);
-  }
-  if ([8, 16].includes(kind)) {
-    fill('#fff2b0', 22, 3, 5, 7);
-    fill('#fff2b0', 24, 0, 3, 4);
-  } else if ([6, 7, 18].includes(kind)) {
-    fill(color(kind), 16, 5, 16, 5);
-    for (const x of [16, 23, 30]) fill(color(kind), x, 2, 2, 4);
-  } else if (kind >= 2) {
-    fill(color(kind), 19, 7, 10, 3);
-    fill(color(kind), 23, 4, 3, 3);
+    ctx.fillStyle = '#b4c7b9';
+    ctx.font = 'bold ' + Math.round(canvas.height * .45) + 'px system-ui';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('?', canvas.width / 2, canvas.height * .5);
   }
 }
 
@@ -97,7 +74,7 @@ function render() {
   byId('speciesRarity').textContent = rarity;
   byId('speciesName').textContent = seen ? name : 'Undiscovered sloth';
   const recipe = fusionRecipes.find(entry => entry.kind === selected);
-  byId('speciesCount').textContent = record ? record.defeated + (recipe ? ' fused · ' : ' defeated · ') + record.owned.length + ' owned' : 'Collection progress unavailable';
+  byId('speciesCount').textContent = record ? record.defeated + (recipe ? ' fused · ' : ' tamed · ') + record.owned.length + ' owned' : 'Collection progress unavailable';
   const habitats = levels.filter((_, level) => wildIds(level).some(id => slothKind({ rules: 2 }, id) === selected) ||
     spawnTables[level].some(([kind]) => kind === selected)).map(([biome]) => biome);
   const sample = record?.sample;
@@ -188,11 +165,15 @@ try {
   byId('identity').textContent = user ? user.username : 'Guest · this browser';
   records = varieties.map(() => ({ defeated: 0, owned: [] }));
   let total = 0;
+  let swordDefeats = 0;
   const capacity = totalWildEncounters;
   for (const world of worlds) {
     const counts = countDefeats(world);
     total += counts.total;
-    byId('worldCounts').append(make('li', world.name + ' · ' + counts.total + ' defeated · ' + (capacity - counts.total) + ' remaining'));
+    const swordCount = world.defeated?.length || 0;
+    swordDefeats += swordCount;
+    byId('worldCounts').append(make('li', world.name + ' · ' + counts.total + ' tamed · ' +
+      swordCount + ' sword defeats · ' + (capacity - counts.total - swordCount) + ' remaining'));
     for (const id of new Set(world.tamed)) {
       if (!validSlothId(id)) continue;
       const record = records[slothKind(world, id)];
@@ -203,9 +184,9 @@ try {
     }
   }
   byId('discovered').textContent = records.filter(record => record.defeated).length + ' / ' + varieties.length;
-  byId('totals').replaceChildren(fact('Sloths defeated', total),
+  byId('totals').replaceChildren(fact('Sloths tamed', total), fact('Sword defeats', swordDefeats),
     fact('Sloths owned', records.reduce((sum, record) => sum + record.owned.length, 0)),
-    fact('Sloths remaining', worlds.length * capacity - total), fact('Worlds', worlds.length));
+    fact('Sloths remaining', worlds.length * capacity - total - swordDefeats), fact('Worlds', worlds.length));
   byId('status').textContent = worlds.length ? '' : 'Start a world to discover sloths.';
   render();
   try {

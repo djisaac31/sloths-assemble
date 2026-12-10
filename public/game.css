@@ -67,3 +67,7 @@ select { font: inherit; padding: .45rem; }
   #viewport:fullscreen, #viewport.expanded { justify-content: flex-start; }
   #viewport:fullscreen .explore-view #view, #viewport.expanded .explore-view #view { max-height: 44dvh; }
 }
+
+#viewport:fullscreen .controls label, #viewport.expanded .controls label { color: #eef5dd; }
+
+#sword.recharging { opacity: .55; cursor: wait; }

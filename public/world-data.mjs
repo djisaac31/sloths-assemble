@@ -182,9 +182,13 @@ export function spawnKind(level, roll, rules) {
   throw new Error('Invalid encounter roll.');
 }
 
+export function encounterResolved(world, id) {
+  return world.tamed.includes(id) || Boolean(world.defeated?.includes(id));
+}
+
 export function portalProgress(world, level) {
   const ids = [...wildIds(level), ...Array.from({ length: world.rolls?.[level] || 0 }, (_, index) => rollId(level, index + 1))];
-  const captured = ids.filter(id => world.tamed.includes(id));
+  const captured = ids.filter(id => encounterResolved(world, id));
   const goal = portalGoals[level];
   if (!goal) return { count: captured.length, met: true };
   const [rarity, needed] = goal;
@@ -224,11 +228,14 @@ export const foods = [
   ['Golden Fettuccine Alfredo', 6, 6], ['Truffle Fettuccine Alfredo', 3, 9],
   ['Moonlit Fettuccine Alfredo', 8, 6], ['Starlight Fettuccine Alfredo', 6, 9],
   ['Royal Crown Fettuccine Alfredo', 10, 8], ['Alfred’s Signature Fettuccine Alfredo', 11, 11],
-  ['Alfred’s Feast Fettuccine Alfredo', 8, 15]
+  ['Alfred’s Feast Fettuccine Alfredo', 8, 15],
+  ['Canopy Trail Mix', 2, 2], ['Honeyfruit Mash', 1, 3],
+  ['Swiftseed Bar', 5, 1], ['Wildflower Granola', 3, 3],
+  ['Thunder Acorn Cake', 2, 5], ['Golden Orchard Tart', 4, 4]
 ];
 export const packs = [
   ['Forager Pack', 24, [['Common', 80, [0]], ['Uncommon', 20, [1]]]],
-  ['Canopy Feast', 55, [['Common', 55, [2, 7]], ['Uncommon', 35, [3, 8]], ['Rare', 10, [4, 9]]]],
+  ['Canopy Feast', 55, [['Common', 55, [18, 19]], ['Uncommon', 35, [20, 21]], ['Rare', 10, [22, 23]]]],
   ['Fettuccine Alfredo Pack', 180, [
     ['Common', 32.95, [2, 7]], ['Uncommon', 24, [3, 8]], ['Rare', 17, [4, 9]],
     ['Epic', 11, [5, 10]], ['Legendary', 7, [11, 12]], ['Mythical', 5, [13, 14]],

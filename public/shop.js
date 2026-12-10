@@ -1,4 +1,4 @@
-import { api, armour, armourPacks, foods, guestKey, loadWorlds, ownsSloth, packs, slothStats, statsText } from './world-data.mjs?v=33';
+import { api, armour, armourPacks, foods, guestKey, loadWorlds, ownsSloth, packs, slothStats, statsText } from './world-data.mjs?v=39';
 import { bonusChance, prepareShop, shopOrder } from './shop-data.mjs?v=30';
 
 const byId = id => document.getElementById(id);

@@ -6,7 +6,7 @@
   <title>Garden | Sloths Assemble</title>
   <link rel="stylesheet" href="/game.css?v=34">
   <link rel="stylesheet" href="/menu.css">
-  <script type="module" src="/garden.js?v=35"></script>
+  <script type="module" src="/garden.js?v=45"></script>
 </head>
 <body>
   <main>
@@ -23,21 +23,17 @@
     </header>
     <section>
       <h1>Garden</h1>
-      <p>Every world starts with one plant. It grows food every 8 seconds and holds up to five harvests.</p>
+      <p>Each world starts with one pot. Each pot grows food every 8 seconds and holds up to five harvests.</p>
       <p id="gardenStatus" role="status">Loading saved worlds…</p>
       <p id="gardenEmpty" hidden><a href="/game.html?tab=start">Create a world to start your garden.</a></p>
       <div id="gardenContent" hidden>
         <label for="gardenWorld">Saved world</label>
         <select id="gardenWorld"></select>
-        <article class="garden-plant">
-          <span class="garden-icon" aria-hidden="true">🪴</span>
-          <div>
-            <h2>Forest Berry Plant</h2>
-            <p>It grows Forest Berries, with Canopy Crunch every fifth harvest.</p>
-            <p id="plantTimer"></p>
-            <button type="button" id="harvest">Harvest food</button>
-          </div>
-        </article>
+        <p id="gardenCoins"></p>
+        <button type="button" id="buyPot">Buy a pot</button>
+        <button type="button" id="harvestAll">Harvest all</button>
+        <a id="returnToWorld" href="/game.html?tab=continue">Return to this world</a>
+        <div id="gardenPots"></div>
         <h2>Food bag</h2>
         <ul class="stats" id="gardenBag"></ul>
         <p>Forest Berries tame Common sloths. Canopy Crunch also works on Uncommon sloths. Rare sloths and above require stronger food. Fettuccine Alfredo comes from <a href="/shop.html">Battle Shop packs</a>.</p>

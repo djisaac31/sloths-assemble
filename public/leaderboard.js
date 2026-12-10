@@ -1,4 +1,4 @@
-import { api } from './world-data.mjs?v=21';
+import { api } from './world-data.mjs?v=39';
 
 function renderRanking(id, entries) {
   const body = document.getElementById(id);

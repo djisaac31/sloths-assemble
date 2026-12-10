@@ -1,23 +1,42 @@
-import { foods, rarityOrder, varieties } from './world-data.mjs?v=33';
+import { foods, rarityOrder, varieties } from './world-data.mjs?v=39';
 
 export const growthMs = 8000;
 const harvestLimit = 5;
 const foodLimit = 1000;
 
-export function gardenStatus(world, now = Date.now()) {
-  const nextAt = world.garden?.nextAt ?? now;
+export const potPrice = 40;
+export const potLimit = 5;
+
+export function gardenPots(world) {
+  return [world.garden, ...(world.garden?.pots || [])];
+}
+
+export function buyGardenPot(world, now = Date.now()) {
+  const coins = world.coins ?? world.tamed.length * 8;
+  if (gardenPots(world).length >= potLimit || coins < potPrice) return false;
+  world.garden ??= { nextAt: now, cycle: 0 };
+  (world.garden.pots ??= []).push({ nextAt: now + growthMs, cycle: 0 });
+  world.coins = coins - potPrice;
+  return true;
+}
+
+export function gardenStatus(world, now = Date.now(), index = 0) {
+  const nextAt = gardenPots(world)[index]?.nextAt ?? now;
   const ready = Math.max(0, Math.min(harvestLimit, 1 + Math.floor((now - nextAt) / growthMs)));
   return { ready, wait: ready ? 0 : nextAt - now };
 }
 
-export function harvestGarden(world, now = Date.now()) {
-  const { ready } = gardenStatus(world, now);
-  const bag = foods.map((_, index) => world.food?.[index] ?? 0);
+export function harvestGarden(world, now = Date.now(), index = 0) {
+  const pots = gardenPots(world);
   const yields = [0, 0];
-  let cycle = world.garden?.cycle ?? 0;
+  if (!Number.isInteger(index) || index < 0 || index >= pots.length) return yields;
+  const pot = pots[index];
+  const { ready } = gardenStatus(world, now, index);
+  const bag = foods.map((_, item) => world.food?.[item] ?? 0);
+  let cycle = pot?.cycle ?? 0;
   let collected = 0;
   for (; collected < ready; collected++) {
-    const item = cycle === 4 ? 1 : 0;
+    const item = index > 0 || cycle === 4 ? 1 : 0;
     if (bag[item] === foodLimit) break;
     bag[item]++;
     yields[item]++;
@@ -25,8 +44,20 @@ export function harvestGarden(world, now = Date.now()) {
   }
   if (collected) {
     world.food = bag;
-    const firstReadyAt = Math.max(world.garden?.nextAt ?? now, now - (harvestLimit - 1) * growthMs);
-    world.garden = { nextAt: firstReadyAt + collected * growthMs, cycle };
+    const firstReadyAt = Math.max(pot?.nextAt ?? now, now - (harvestLimit - 1) * growthMs);
+    const updated = { ...pot, nextAt: firstReadyAt + collected * growthMs, cycle };
+    if (index === 0) world.garden = updated;
+    else world.garden.pots[index - 1] = updated;
+  }
+  return yields;
+}
+
+export function harvestAllPots(world, now = Date.now()) {
+  const yields = [0, 0];
+  for (const index of gardenPots(world).keys()) {
+    const [berries, crunch] = harvestGarden(world, now, index);
+    yields[0] += berries;
+    yields[1] += crunch;
   }
   return yields;
 }
