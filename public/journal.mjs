@@ -1,4 +1,4 @@
-import { fusionRecipes, levels, ownsSloth, slothKind, spawnTables, varieties, wildIds } from './world-data.mjs?v=39';
+import { fusionRecipes, levels, ownsSloth, slothKind, spawnTables, varieties, wildIds } from './world-data.mjs?v=49';
 
 function habitats(kind) {
   return levels.filter((_, level) => wildIds(level).some(id => slothKind({ rules: 2 }, id) === kind) ||

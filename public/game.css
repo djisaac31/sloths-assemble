@@ -25,7 +25,7 @@ form[hidden] { display: none; }
 .explore-tools progress { accent-color: #367768; max-width: 6rem; }
 .explore-tools button[aria-pressed="true"] { outline: 2px solid #e3c36c; }
 .explore-view { position: relative; }
-#minimap { position: absolute; inset: .5rem .5rem auto auto; width: clamp(4.5rem, 18%, 9rem); border: 2px solid #eef5dd; border-radius: .4rem; pointer-events: none; }
+#minimap { position: absolute; inset: .5rem .5rem auto auto; width: clamp(4.5rem, 18%, 9rem); border: 2px solid #eef5dd; border-radius: .4rem; cursor: crosshair; }
 #viewport:fullscreen .explore-view { min-height: 0; }
 #viewport:fullscreen .explore-view #view, #viewport.expanded .explore-view #view { max-height: 65vh; }
 #viewport:fullscreen .explore-tools, #viewport.expanded .explore-tools { color: #eef5dd; }
@@ -71,3 +71,16 @@ select { font: inherit; padding: .45rem; }
 #viewport:fullscreen .controls label, #viewport.expanded .controls label { color: #eef5dd; }
 
 #sword.recharging { opacity: .55; cursor: wait; }
+
+#startPractice {
+  margin-block: 12px;
+}
+
+#play .practice-only,
+#play.practice-mode .adventure-only {
+  display: none;
+}
+
+#play.practice-mode .practice-only {
+  display: block;
+}

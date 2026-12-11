@@ -1,5 +1,6 @@
-import { api, foods, guestKey, loadWorlds } from './world-data.mjs?v=39';
-import { foodPower, gardenStatus, harvestGarden, harvestAllPots, gardenPots, buyGardenPot, potPrice, potLimit } from './garden-data.mjs?v=45';
+import { seedBalance } from './biome-goals.mjs?v=47';
+import { api, foods, guestKey, loadWorlds } from './world-data.mjs?v=49';
+import { foodPower, gardenStatus, harvestGarden, harvestAllPots, gardenPots, buyGardenPot, emptyPot, plantGardenPot, potPrice, potLimit } from './garden-data.mjs?v=56';
 
 const byId = id => document.getElementById(id);
 const select = byId('gardenWorld');
@@ -15,14 +16,15 @@ function renderTimer() {
   let anyReady = false;
   for (const [index, card] of Array.from(pots.children).entries()) {
     const { ready, wait } = gardenStatus(world, Date.now(), index);
+    const empty = emptyPot(world, index);
     anyReady ||= ready > 0;
-    card.querySelector('[data-timer]').textContent = ready ? ready + ' ready to harvest' : 'Next harvest in ' + Math.ceil(wait / 1000) + 's';
-    card.querySelector('button').disabled = busy || !ready;
+    card.querySelector('[data-timer]').textContent = empty ? 'Empty pot' : ready ? ready + ' ready to harvest' : 'Next harvest in ' + Math.ceil(wait / 1000) + 's';
+    card.querySelector('button').disabled = busy || (empty ? seedBalance(world) < 1 : !ready);
   }
   harvestAll.disabled = busy || !anyReady;
   const coins = world.coins ?? world.tamed.length * 8;
   const full = pots.children.length >= potLimit;
-  byId('gardenCoins').textContent = coins + ' coins · ' + pots.children.length + '/' + potLimit + ' pots';
+  byId('gardenCoins').textContent = coins + ' coins · ' + seedBalance(world) + ' seeds · ' + pots.children.length + '/' + potLimit + ' pots';
   buy.textContent = full ? 'All pots purchased' : 'Buy a pot · ' + potPrice + ' coins';
   buy.disabled = busy || full || coins < potPrice;
 }
@@ -36,7 +38,10 @@ function renderBag() {
     card.innerHTML = '<span class="garden-icon" aria-hidden="true">🪴</span><div><h2></h2><p></p><p data-timer></p><button type="button">Harvest food</button></div>';
     card.querySelector('h2').textContent = index ? 'Canopy Crunch Pot ' + (index + 1) : 'Forest Berry Plant';
     card.querySelector('p').textContent = index ? 'Grows Canopy Crunch.' : 'Grows Forest Berries, with Canopy Crunch every fifth harvest.';
-    card.querySelector('button').addEventListener('click', () => gardenAction('harvest', index));
+    const empty = emptyPot(world, index);
+    const button = card.querySelector('button');
+    if (empty) button.textContent = 'Plant seed';
+    button.addEventListener('click', () => gardenAction(empty ? 'plant' : 'harvest', index));
     return card;
   }));
   byId('gardenBag').replaceChildren(...foods.flatMap(([name], index) => {
@@ -78,6 +83,8 @@ async function gardenAction(action, pot) {
       if (!world) throw new Error('Refresh to see your saved worlds.');
       if (action === 'buy') {
         if (!buyGardenPot(world)) throw new Error('You need more coins or already have the maximum number of pots.');
+      } else if (action === 'plant') {
+        if (!plantGardenPot(world, pot)) throw new Error('You need a seed and an empty pot.');
       } else {
         yields = pot === 'all' ? harvestAllPots(world) : harvestGarden(world, Date.now(), pot);
       }
@@ -85,7 +92,8 @@ async function gardenAction(action, pot) {
       worlds = latest;
     }
     const items = (yields || []).flatMap((count, index) => count ? [foods[index][0] + ' × ' + count] : []);
-    status.textContent = action === 'buy' ? 'Pot purchased. It is growing Canopy Crunch.' : items.length ? 'Harvested ' + items.join(' and ') + '.' :
+    status.textContent = action === 'buy' ? 'Pot purchased. Plant a seed to start growing.' :
+      action === 'plant' ? 'Seed planted. Food is growing.' : items.length ? 'Harvested ' + items.join(' and ') + '.' :
       'No food harvested. Check the timer or make room in your food bag.';
   } catch (error) {
     status.textContent = error.message;

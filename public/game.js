@@ -1,11 +1,14 @@
-import { forestArt } from './forest-art.mjs?v=42';
+import { biomeGoals, challengeMet, foundSeeds, seedBalance } from './biome-goals.mjs?v=47';
+import { buildBiomeMap, findTrailShortcut, nextSeedStep } from './biome-map.mjs?v=56';
+import { campQuest, claimCampQuest, recordSighting, sightings } from './camp-progress.mjs?v=56';
+import { forestArt, shadedSloth } from './forest-art.mjs?v=57';
 import { slothPixels } from './sloth-art.mjs?v=41';
 import { api, guestKey, loadWorlds, foods, varieties, levels, slothKind, countDefeats, encounterResolved, ownsSloth, wildIds,
-  slothStats, statsText, unlockedLevel, portalProgress, rollId, rollsPerBiome, spawnOdds, wildHitsToTame } from './world-data.mjs?v=43';
-import { camp, maxHealth, runWildSloths, swordHealth, swordStrike, temperament, wildAttack } from './explore-combat.mjs?v=45';
+  slothStats, statsText, unlockedLevel, portalProgress, rollId, rollsPerBiome, spawnOdds, wildHitsToTame } from './world-data.mjs?v=49';
+import { camp, canEncounter, isSkittish, nightOnly, leaveTracks, maxHealth, runWildSloths, swordHealth, swordStrike, temperament, wildAttack } from './explore-combat.mjs?v=51';
 import { challengeEffects, challengeInfo, terrainAt, terrainColors } from './biome-challenges.mjs';
 import { foodPower, minimumFoodPower, offerFood, trustNeeded } from './garden-data.mjs?v=35';
-import { campDirection, sprintFrame } from './explore-tools.mjs';
+import { campDirection, compassDirection, sprintFrame } from './explore-tools.mjs?v=48';
 
 const byId = id => document.getElementById(id);
 const canvas = byId('view');
@@ -13,7 +16,12 @@ const ctx = canvas.getContext('2d');
 const { width, height } = canvas;
 const horizon = height / 2;
 const focal = width * .75;
-const size = 24;
+const nightShade = ctx.createLinearGradient(0, 0, 0, height);
+nightShade.addColorStop(0, '#0b164cbb');
+nightShade.addColorStop(1, '#10162985');
+const lanternGlow = ctx.createRadialGradient(width / 2, horizon * 1.13, 30, width / 2, horizon * 1.13, width * .43);
+lanternGlow.addColorStop(0, '#ffdc783d');
+lanternGlow.addColorStop(1, '#ffdc7800');
 const limit = 12;
 const params = new URLSearchParams(location.search);
 const mode = params.get('tab') === 'continue' ? 'continue' : 'start';
@@ -24,11 +32,22 @@ const groundColors = [
   ['#688d40', '#719845'], ['#427757', '#498661'],
   ['#52627e', '#626d8d'], ['#a57547', '#bb8d53']
 ];
-let user, worlds = [], active, grid, sloths, target;
+let shortcut, practice;
+let eyeHeight = .52, walkingPhase = 0, cameraSway = 0;
+const slothSurfaces = new Map();
+let user, worlds = [], active, grid, sloths, target, seedTiles;
 const biomeArt = [];
 const depths = new Float32Array(width);
+let seedRouteKey, seedRoute;
+const maxActiveSpawns = 3;
+let rollTiles = [], wildSpawns = [], nextWildSpawn = Infinity;
+let minimapTerrain, minimapHazards;
 let frame = 0, last = 0, busy = false, saving = Promise.resolve();
 let selected = null;
+let tamingEffect;
+let outingStart, localMap = false;
+let waypoint, mapCrop, lastFoodTarget;
+let crouched = false, lantern = true;
 let hurtUntil = 0, lastOffer = -Infinity, lastSwing = -Infinity;
 let nextTerrainHit = 0;
 let stamina = 100, exhausted = false, sprintToggle = false, nextOverlay = 0;
@@ -40,7 +59,13 @@ function message(text) {
   byId('gameStatus').textContent = byId('play').hidden ? '' : text;
 }
 
+let lastPositionSave = 0;
+let saveRevision = 0;
+
 function persist() {
+  if (practice) return Promise.resolve();
+  const revision = ++saveRevision;
+  byId('saveStatus').textContent = 'Saving…';
   const snapshot = JSON.stringify(active);
   const allWorlds = JSON.stringify(worlds);
   saving = saving.catch(() => {}).then(async () => {
@@ -51,6 +76,11 @@ function persist() {
     } else {
       localStorage.setItem(guestKey, allWorlds);
     }
+  });
+  saving.then(() => {
+    if (revision === saveRevision) byId('saveStatus').textContent = 'Saved';
+  }, () => {
+    if (revision === saveRevision) byId('saveStatus').textContent = 'Save failed';
   });
   return saving;
 }
@@ -86,37 +116,82 @@ function renderMenu() {
   byId('create').querySelector('button').disabled = worlds.length >= limit;
 }
 
-function buildWorld(seed) {
+function buildWorld() {
+  waypoint = null;
+  mapCrop = null;
+  lastFoodTarget = null;
+  byId('targetFoodLink').hidden = true;
   const [first, ...others] = wildIds(active.level);
-  let state = seed;
-  function random() {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-    return state / 4294967296;
+  wildSpawns = [];
+  if (practice) {
+    shortcut = null;
+    grid = Array.from({ length: 10 }, (_, y) => Array.from({ length: 10 }, (_, x) =>
+      x === 0 || y === 0 || x === 9 || y === 9 ? 2 : 0));
+    sloths = [{ id: first, x: 5.2, y: 3.5, kind: slothKind(active, first), hits: 0, dummy: true }];
+    seedTiles = [];
+    seedRouteKey = null;
+    buildMinimap();
+    return;
   }
-  grid = Array.from({ length: size }, (_, y) => Array.from({ length: size }, (_, x) => {
-    if (x === 0 || y === 0 || x === size - 1 || y === size - 1) return 2;
-    if (x < 7 && y < 5) return 0;
-    return random() < .12 + active.level * .035 ? 1 : 0;
-  }));
+  const layout = buildBiomeMap(active.seed, active.level);
+  grid = layout.grid;
+  shortcut = practice ? null : findTrailShortcut(layout);
+  if (shortcut && active.shortcuts?.includes(active.level)) {
+    grid[shortcut.y][shortcut.x] = 0;
+    layout.reachable.add(shortcut.y * grid.length + shortcut.x);
+  }
+  buildMinimap();
+  seedTiles = layout.seedTiles;
+  rollTiles = layout.innerTiles.filter(([x, y]) => Math.hypot(x - camp.x, y - camp.y) < 11);
+  nextWildSpawn = Infinity;
+  seedRouteKey = null;
+  const tile = Math.floor(active.y) * grid.length + Math.floor(active.x);
+  if (!layout.reachable.has(tile)) Object.assign(active, camp);
   sloths = [{ id: first, x: 4.7, y: 3.5, kind: slothKind(active, first), hits: active.trust?.[first] || 0 }];
-  const open = [];
-  for (let y = 2; y < size - 2; y++) {
-    for (let x = 2; x < size - 2; x++) {
-      if (!grid[y][x] && (x >= 7 || y >= 5)) open.push([x, y]);
-    }
-  }
-  for (const id of others) {
-    const [x, y] = open.splice(Math.floor(random() * open.length), 1)[0];
+  for (const [index, id] of others.entries()) {
+    const [x, y] = layout.spawnTiles[index];
     sloths.push({ id, x: x + .5, y: y + .5, kind: slothKind(active, id), hits: active.trust?.[id] || 0 });
   }
-  const pending = activeRoll();
-  if (pending !== null) sloths.push({ id: pending, x: 4.7, y: 2.45, kind: slothKind(active, pending), hits: active.trust?.[pending] || 0 });
+  for (let used = 1; used <= active.rolls[active.level]; used++) {
+    const id = rollId(active.level, used);
+    if (!encounterResolved(active, id)) addWildSpawn(id);
+  }
 }
 
-function activeRoll() {
-  const used = active.rolls?.[active.level] || 0;
-  const id = rollId(active.level, used);
-  return used && !encounterResolved(active, id) ? id : null;
+function addWildSpawn(id) {
+  const tile = rollTiles[(Math.imul(id + 1, 0x9e3779b1) >>> 0) % rollTiles.length];
+  const [x, y] = tile || [4, 2];
+  const sloth = { id, x: x + .5, y: y + .5, kind: slothKind(active, id), hits: active.trust?.[id] || 0 };
+  sloths.push(sloth);
+  wildSpawns.push(sloth);
+  return sloth.kind;
+}
+
+function autoWildSpawn(now) {
+  const used = active.rolls[active.level];
+  if (used >= rollsPerBiome || wildSpawns.length >= maxActiveSpawns) return;
+  if (nextWildSpawn === Infinity) {
+    nextWildSpawn = now + (used ? 18000 + Math.random() * 17000 : 8000 + Math.random() * 6000);
+  }
+  if (now < nextWildSpawn) return;
+
+  const id = rollId(active.level, ++active.rolls[active.level]);
+  const kind = addWildSpawn(id);
+  nextWildSpawn = Infinity;
+  const name = varieties[kind][0];
+  const hint = nightOnly(kind) && !active.night ? ' Look for it after dark.' :
+    ' Look for an orange dot on the minimap.';
+  saveUpdate('Wild sloth appeared: ' + name + '.' + hint);
+}
+
+function collectSeed() {
+  const sites = active.seedsFound?.[active.level] || [];
+  const index = seedTiles.findIndex(([x, y], i) => !sites.includes(i) &&
+    Math.hypot(active.x - x - .5, active.y - y - .5) < .7);
+  if (index < 0) return;
+  active.seedsFound ??= levels.map(() => []);
+  active.seedsFound[active.level].push(index);
+  saveUpdate('Found a seed. Plant it in an empty pot in the Garden.');
 }
 
 function renderPortal(unlocked) {
@@ -135,15 +210,36 @@ function renderPortal(unlocked) {
     levels[unlocked][0] + (active.rules >= 3 ? ' · ' + goal.rarity + ' sloth ' + (goal.hasRarity ? 'found' : 'needed') : '') + '.' : 'All portals unlocked.';
   const residents = wildIds(active.level);
   const cleared = residents.filter(id => encounterResolved(active, id)).length;
-  byId('levelHint').textContent = levels[active.level][0] + ' · ' + cleared + '/' + residents.length + ' resident encounters cleared. ' + requirement;
+  byId('levelHint').textContent = levels[active.level][0] + ' · ' + cleared + '/' + residents.length + ' resident encounters cleared · ' + grid.length + ' × ' + grid.length + ' map. ' + requirement;
+  const task = biomeGoals[active.level];
+  const complete = challengeMet(active, active.level);
+  const claimed = active.challengeRewards?.includes(active.level);
+  byId('seedChallenge').textContent = task.title + ' · Seeds ' + foundSeeds(active, active.level) + '/' + task.seeds +
+    ' · Wild arrivals ' + (active.rolls[active.level] || 0) + '/' + task.rolls +
+    ' · Seed pouch: ' + seedBalance(active);
+  byId('claimChallenge').hidden = !complete || claimed;
+  byId('claimChallenge').textContent = 'Claim ' + task.reward + ' coins';
+  byId('biomeMilestones').replaceChildren(...levels.map(([name], index) => {
+    const row = document.createElement('li');
+    const task = biomeGoals[index];
+    const state = active.challengeRewards?.includes(index) ? 'Reward claimed' :
+      challengeMet(active, index) ? 'Reward ready' : 'Reward ' + task.reward + ' coins';
+    row.textContent = name + (index > unlocked ? ' (locked)' : '') + ' · ' +
+      foundSeeds(active, index) + '/' + task.seeds + ' seeds · ' +
+      (active.rolls[index] || 0) + '/' + task.rolls + ' wild arrivals · ' + state;
+    return row;
+  }));
   const [challenge, guidance] = challengeInfo[active.level];
   byId('biomeChallenge').textContent = challenge + ' · ' + guidance;
   const used = active.rolls?.[active.level] || 0;
-  const pending = activeRoll();
-  byId('rollSpawn').disabled = pending !== null || used >= rollsPerBiome;
-  byId('spawnHint').textContent = pending !== null
-    ? varieties[slothKind(active, pending)][0] + ' spawned near the starting clearing.'
-    : (rollsPerBiome - used) + ' wild rolls left in this biome.';
+  const visible = wildSpawns.filter(sloth => canEncounter(active, sloth));
+  const hints = [visible.length ? visible.map(({ kind }) => varieties[kind][0]).join(', ') +
+    ' · Orange dots on the minimap.' : ''];
+  if (visible.length < wildSpawns.length) hints.push('Some sloths come out after dark.');
+  if (used >= rollsPerBiome) hints.push('All wild arrivals for this biome have appeared.');
+  else if (wildSpawns.length < maxActiveSpawns) hints.push('Wild sloths appear on their own as you explore.');
+  else hints.push('Tame or defeat a roaming sloth to make room for more arrivals.');
+  byId('spawnHint').textContent = hints.filter(Boolean).join(' ');
   byId('spawnOdds').replaceChildren(...spawnOdds(active.level, active.rules).map(([kind, weight]) => {
     const row = document.createElement('li');
     row.textContent = varieties[kind][0] + ' · ' + varieties[kind][2] + ' · ' + weight / 100 + '%';
@@ -151,7 +247,54 @@ function renderPortal(unlocked) {
   }));
 }
 
+function renderCampQuest() {
+  const quest = campQuest(active, active.level);
+  const claimed = active.campRewards?.includes(active.level);
+  byId('questName').textContent = quest.name + (claimed ? ' · Complete' : '');
+  byId('questTasks').replaceChildren(...quest.tasks.map(([count, goal, label]) => {
+    const row = document.createElement('li');
+    row.textContent = label + ' · ' + Math.min(count, goal) + '/' + goal;
+    return row;
+  }));
+  const claim = byId('claimCampQuest');
+  claim.textContent = quest.freePot ? 'Claim free garden pot' : 'Claim ' + quest.coins + ' coins';
+  claim.hidden = Boolean(claimed);
+  claim.disabled = !quest.ready;
+}
+
+function renderWildlife() {
+  const entries = sightings(active);
+  byId('wildlifeSummary').textContent = entries.length ? entries.length + ' species and habitat records' :
+    'Aim at a nearby wild sloth to log its species, biome, and time of day.';
+  byId('wildlifeList').replaceChildren(...entries.map(({ name, habitat, time }) => {
+    const row = document.createElement('li');
+    row.textContent = name + ' · ' + habitat + ' · ' + time;
+    return row;
+  }));
+}
+
+const practiceTasks = [
+  ['walk', 'Walk with W or the forward arrow'],
+  ['crouch', 'Crouch with Shift or the Crouch button'],
+  ['sprint', 'Hold E or tap Sprint, then move'],
+  ['sword', 'Aim at the training dummy and swing']
+];
+
+function updatePractice(task) {
+  if (task && practice.has(task)) return;
+  if (task) practice.add(task);
+  byId('practiceTasks').replaceChildren(...practiceTasks.map(([key, label]) => {
+    const row = document.createElement('li');
+    row.textContent = (practice.has(key) ? '✓ ' : '') + label;
+    return row;
+  }));
+  if (practice.size === practiceTasks.length) message('Practice complete. You can keep training or leave the clearing.');
+}
+
 function collection() {
+  if (practice) return;
+  renderCampQuest();
+  renderWildlife();
   const list = byId('collection');
   list.replaceChildren();
   const owned = active.tamed.filter(id => ownsSloth(active, id));
@@ -189,36 +332,68 @@ function details() {
   panel.append(title, summary);
 }
 
+function fieldCounts(world) {
+  return [
+    (world.seedsFound || []).reduce((total, sites) => total + sites.length, 0),
+    countDefeats(world).total,
+    world.defeated?.length || 0,
+    world.coins
+  ];
+}
+
+function renderFieldReport() {
+  const [seeds, tamed, defeated, coins] = fieldCounts(active).map((count, i) => count - outingStart[i]);
+  byId('fieldReport').textContent = seeds + ' seeds found · ' + tamed + ' sloths tamed · ' +
+    defeated + ' sword defeats · ' + (coins >= 0 ? '+' : '') + coins + ' coins';
+}
+
 function saveUpdate(text) {
+  wildSpawns = wildSpawns.filter(sloth => !encounterResolved(active, sloth.id));
   collection();
+  renderFieldReport();
   message(text);
   persist().catch(error => message('Save failed. ' + error.message));
 }
 
 function enter(world) {
   active = world;
+  byId('play').classList.toggle('practice-mode', Boolean(practice));
+  byId('leave').textContent = practice ? 'Leave practice' : 'Save & return';
   active.level ??= 0;
   active.health ??= maxHealth;
   active.rolls ??= levels.map(() => 0);
   active.sold ??= [];
   active.coins ??= active.tamed.length * 8;
-  byId('shopLink').href = '/shop.html?world=' + encodeURIComponent(active.id);
-  byId('gardenLink').href = '/garden.html?world=' + encodeURIComponent(active.id);
+  outingStart = fieldCounts(active);
+  lastPositionSave = performance.now();
+  byId('saveStatus').textContent = practice ? 'Training only' : 'Saved';
+  renderFieldReport();
+  const worldQuery = practice ? '' : '?world=' + encodeURIComponent(active.id);
+  byId('shopLink').href = '/shop.html' + worldQuery;
+  byId('gardenLink').href = '/garden.html' + worldQuery;
   renderFood();
   selected = null;
   hurtUntil = 0;
   lastOffer = -Infinity;
+  tamingEffect = null;
   lastSwing = -Infinity;
   nextTerrainHit = 0;
   resetSprint();
+  eyeHeight = .52;
+  walkingPhase = cameraSway = 0;
+  crouched = false;
+  byId('crouchToggle').setAttribute('aria-pressed', 'false');
   nextOverlay = 0;
   byId('level').replaceChildren();
-  buildWorld((world.seed + active.level * 7919) >>> 0);
+  buildWorld();
   byId('worldName').textContent = world.name;
   byId('menu').hidden = true;
   byId('play').hidden = false;
-  message('');
+  message(practice ? 'Use the checklist to try the controls.' : world.rules >= 7 && !world.seedsFound?.some(sites => sites.length)
+    ? 'There is a starter seed near camp. Follow the seed compass, then plant it in the Garden.'
+    : '');
   collection();
+  if (practice) updatePractice();
   renderHealth();
   canvas.focus();
   last = 0;
@@ -239,18 +414,103 @@ function resetSprint() {
   byId('sprintToggle').setAttribute('aria-pressed', 'false');
 }
 
+function buildMinimap() {
+  minimapTerrain = document.createElement('canvas');
+  minimapTerrain.width = map.width;
+  minimapTerrain.height = map.height;
+  const terrain = minimapTerrain.getContext('2d');
+  const scale = map.width / grid.length;
+  minimapHazards = [];
+  grid.forEach((row, y) => row.forEach((tile, x) => {
+    terrain.fillStyle = tile ? '#263c35' : '#91b77b';
+    const left = Math.round(x * scale), top = Math.round(y * scale);
+    const width = Math.round((x + 1) * scale) - left;
+    const height = Math.round((y + 1) * scale) - top;
+    terrain.fillRect(left, top, width, height);
+    if (!practice && !tile && terrainAt(active.level, x, y, 0)) minimapHazards.push({ x, y, left, top, width, height });
+  }));
+}
+
 function renderExploreTools(now) {
   if (now < nextOverlay) return;
   nextOverlay = now + 90;
   byId('staminaBar').value = Math.round(stamina);
   byId('campCompass').textContent = campDirection(active, camp);
+  byId('timeOfDay').textContent = active.night ? 'Night' : 'Day';
+  byId('lanternToggle').hidden = !active.night;
+  byId('campReturn').disabled = Math.hypot(active.x - camp.x, active.y - camp.y) <= 1;
+  byId('mapZoom').hidden = map.hidden;
+  byId('clearWaypoint').hidden = !waypoint;
+  byId('waypointCompass').textContent = waypoint ? 'Waypoint ' + compassDirection(active, waypoint) +
+    ' · ' + Math.round(Math.hypot(active.x - waypoint.x, active.y - waypoint.y)) + ' blocks' : '';
+  const closedShortcut = shortcut && !active.shortcuts?.includes(active.level);
+  byId('trailStatus').textContent = !shortcut ? 'No blocked shortcut near this camp.' : closedShortcut ?
+    'Blocked shortcut ' + compassDirection(active, shortcut.approach) + ' · ' +
+      Math.round(Math.hypot(active.x - shortcut.approach.x, active.y - shortcut.approach.y)) + ' blocks. Follow the teal marker.' :
+    'Shortcut open in this biome.';
+  byId('clearTrail').hidden = !closedShortcut;
+  if (closedShortcut) byId('clearTrail').disabled = Math.hypot(active.x - shortcut.approach.x, active.y - shortcut.approach.y) > 1;
+  if (target && !practice && target.kind !== lastFoodTarget) {
+    lastFoodTarget = target.kind;
+    const link = byId('targetFoodLink');
+    link.href = '/shop.html?world=' + encodeURIComponent(active.id) + '&trust=' + minimumFoodPower(target.kind);
+    link.textContent = 'Find food for ' + varieties[target.kind][0];
+    link.hidden = false;
+  }
+  const x = Math.floor(active.x), y = Math.floor(active.y);
+  const found = active.seedsFound?.[active.level] || [];
+  const key = x + ',' + y + ':' + found.length;
+  if (key !== seedRouteKey) {
+    seedRouteKey = key;
+    seedRoute = nextSeedStep(grid, x, y, seedTiles, found);
+  }
+  byId('seedCompass').textContent = practice ? '' : seedRoute
+    ? 'Seed ' + compassDirection(active, { x: seedRoute.step.x + .5, y: seedRoute.step.y + .5 }) +
+      ' · ' + seedRoute.distance + ' tiles by trail'
+    : 'All seeds found here';
   if (!mapCtx || map.hidden) return;
-  const scale = map.width / size;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      mapCtx.fillStyle = grid[y][x] ? '#263c35' : (terrainColors[terrainAt(active.level, x, y, now)] || '#91b77b');
-      mapCtx.fillRect(x * scale, y * scale, scale, scale);
+  const scale = map.width / grid.length;
+  mapCtx.clearRect(0, 0, map.width, map.height);
+  mapCtx.save();
+  mapCrop = { scale, zoom: 1, left: 0, top: 0 };
+  if (localMap) {
+    const zoom = Math.max(1, grid.length / 22);
+    const crop = map.width / zoom;
+    const left = Math.max(0, Math.min(map.width - crop, active.x * scale - crop / 2));
+    const top = Math.max(0, Math.min(map.height - crop, active.y * scale - crop / 2));
+    mapCrop = { scale, zoom, left, top };
+    mapCtx.setTransform(zoom, 0, 0, zoom, -left * zoom, -top * zoom);
+  }
+  mapCtx.drawImage(minimapTerrain, 0, 0);
+  for (const tile of minimapHazards) {
+    mapCtx.fillStyle = terrainColors[terrainAt(active.level, tile.x, tile.y, now)];
+    mapCtx.fillRect(tile.left, tile.top, tile.width, tile.height);
+  }
+  mapCtx.fillStyle = '#f196ff';
+  seedTiles.forEach(([x, y], index) => {
+    if (!active.seedsFound?.[active.level]?.includes(index)) mapCtx.fillRect((x + .2) * scale, (y + .2) * scale, Math.max(2, scale * .6), Math.max(2, scale * .6));
+  });
+  mapCtx.fillStyle = '#ff8b38';
+  for (const sloth of wildSpawns) {
+    if (canEncounter(active, sloth)) mapCtx.fillRect(sloth.x * scale - 2, sloth.y * scale - 2, 4, 4);
+  }
+  for (const sloth of sloths) {
+    if (!canEncounter(active, sloth)) continue;
+    for (const track of sloth.tracks || []) {
+      if (now - track.at > 26000 || Math.hypot(track.x - active.x, track.y - active.y) > 18) continue;
+      mapCtx.fillStyle = '#e5c76a';
+      mapCtx.fillRect(track.x * scale - 1, track.y * scale - 1, 2, 2);
     }
+  }
+  if (closedShortcut) {
+    mapCtx.fillStyle = '#50f1cd';
+    mapCtx.fillRect((shortcut.x + .5) * scale - 2, (shortcut.y + .5) * scale - 2, 4, 4);
+  }
+  if (waypoint) {
+    mapCtx.fillStyle = '#4be5ff';
+    mapCtx.beginPath();
+    mapCtx.arc(waypoint.x * scale, waypoint.y * scale, 3 / mapCrop.zoom, 0, Math.PI * 2);
+    mapCtx.fill();
   }
   mapCtx.fillStyle = '#ffe690';
   mapCtx.fillRect((camp.x - .4) * scale, (camp.y - .4) * scale, .8 * scale, .8 * scale);
@@ -262,8 +522,9 @@ function renderExploreTools(now) {
   mapCtx.stroke();
   mapCtx.fillStyle = 'white';
   mapCtx.beginPath();
-  mapCtx.arc(active.x * scale, active.y * scale, 2.5, 0, Math.PI * 2);
+  mapCtx.arc(active.x * scale, active.y * scale, localMap ? 1 : 2.5, 0, Math.PI * 2);
   mapCtx.fill();
+  mapCtx.restore();
 }
 
 function clearPath(sloth) {
@@ -278,8 +539,9 @@ function clearPath(sloth) {
 function move(dx, dy) {
   const x = active.x + dx;
   const y = active.y + dy;
-  if (x >= 1.18 && x <= 22.82 && !cell(x + Math.sign(dx) * .17, active.y)) active.x = x;
-  if (y >= 1.18 && y <= 22.82 && !cell(active.x, y + Math.sign(dy) * .17)) active.y = y;
+  const farEdge = grid.length - 1.18;
+  if (x >= 1.18 && x <= farEdge && !cell(x + Math.sign(dx) * .17, active.y)) active.x = x;
+  if (y >= 1.18 && y <= farEdge && !cell(active.x, y + Math.sign(dy) * .17)) active.y = y;
 }
 
 function ray(dx, dy) {
@@ -288,30 +550,159 @@ function ray(dx, dy) {
   const strideX = Math.abs(1 / dx), strideY = Math.abs(1 / dy);
   let nextX = (dx < 0 ? active.x - x : x + 1 - active.x) * strideX;
   let nextY = (dy < 0 ? active.y - y : y + 1 - active.y) * strideY;
-  let distance, side;
-  do {
-    side = nextX < nextY ? 0 : 1;
-    if (side === 0) { distance = nextX; nextX += strideX; x += stepX; }
-    else { distance = nextY; nextY += strideY; y += stepY; }
-  } while (!cell(x, y));
-  const intersection = side ? active.x + dx * distance : active.y + dy * distance;
-  return { distance: Math.max(distance, .025), side, material: cell(x, y), u: intersection - Math.floor(intersection) };
+  const lengthSquared = dx * dx + dy * dy;
+  for (;;) {
+    const side = nextX < nextY ? 0 : 1;
+    const entry = side ? nextY : nextX;
+    if (side === 0) { nextX += strideX; x += stepX; }
+    else { nextY += strideY; y += stepY; }
+
+    const material = cell(x, y);
+    if (!material) continue;
+    if (material === 1) {
+      // Intersect a round trunk inside this tile.
+      const offsetX = x + .5 - active.x;
+      const offsetY = y + .5 - active.y;
+      const center = (offsetX * dx + offsetY * dy) / lengthSquared;
+      const radius = .43 + ((x * 13 + y * 7) & 3) * .016;
+      const perpendicular = (offsetX * dy - offsetY * dx) ** 2 / lengthSquared;
+      if (perpendicular > radius * radius) continue;
+      const distance = center - Math.sqrt((radius * radius - perpendicular) / lengthSquared);
+      const nx = (distance * dx - offsetX) / radius;
+      const ny = (distance * dy - offsetY) / radius;
+      return { x, y, material, distance: Math.max(distance, .025),
+        u: (Math.atan2(ny, nx) / (Math.PI * 2) + 1) % 1,
+        light: (nx * -.6 + ny * -.8 + 1) / 2,
+        curve: Math.sqrt(Math.max(0, 1 - perpendicular / (radius * radius))) };
+    }
+    const intersection = side ? active.x + dx * entry : active.y + dy * entry;
+    return { x, y, material, distance: Math.max(entry, .025),
+      u: intersection - Math.floor(intersection), light: side ? .3 : .65 };
+  }
 }
 
 function drawSloth(sprite, depths, now) {
   const scale = focal / sprite.distance;
-  const left = sprite.screen - scale * .36;
   const stride = sprite.sloth.running ? Math.sin(now / 60) * Math.min(7, scale * .028) : 0;
-  const top = horizon - scale * .25 + stride;
-  const pixels = slothPixels[sprite.sloth.kind];
-  const unit = scale * .045;
-  for (const [x, y, w, h, fill] of pixels) {
-    ctx.fillStyle = fill;
-    const start = Math.max(0, Math.floor(left + x * unit));
-    const end = Math.min(width, Math.ceil(left + (x + w) * unit));
-    for (let column = start; column < end; column++) {
-      if (sprite.distance < depths[column]) ctx.fillRect(column, top + y * unit, 1, h * unit + .5);
+  const key = sprite.sloth.dummy ? 'dummy' : sprite.sloth.kind;
+  if (!slothSurfaces.has(key)) {
+    const pixels = sprite.sloth.dummy ?
+      [[7, 4, 3, 12, '#7b502f'], [3, 1, 11, 10, '#bc8750'], [5, 3, 7, 6, '#fff3d4'],
+        [7, 4, 3, 4, '#a73b35']] : slothPixels[sprite.sloth.kind];
+    slothSurfaces.set(key, shadedSloth(pixels));
+  }
+  const image = slothSurfaces.get(key);
+  const left = sprite.screen - scale * .36;
+  const top = horizon + scale * (eyeHeight - .75) + stride;
+  const size = scale * .72;
+  const start = Math.max(0, Math.floor(left));
+  const end = Math.min(width, Math.ceil(left + size));
+  const floor = horizon + scale * eyeHeight;
+  const fog = Math.max(.25, 1 - sprite.distance * .043);
+  for (let column = start; column < end; column++) {
+    if (sprite.distance >= depths[column]) continue;
+    const u = (column + .5 - left) / size;
+    const shadow = Math.max(0, 1 - ((u - .5) * 2) ** 2);
+    ctx.globalAlpha = shadow * fog * .42;
+    ctx.fillStyle = '#14231c';
+    ctx.fillRect(column, floor - scale * .025 * shadow, 1, scale * .05 * shadow);
+    ctx.globalAlpha = fog;
+    const texel = Math.max(0, Math.min(image.width - 1, Math.floor(u * image.width)));
+    ctx.drawImage(image, texel, 0, 1, image.height, column, top, 1, size);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawTaming(now) {
+  if (!tamingEffect) return;
+  const progress = (now - tamingEffect.time) / 850;
+  if (progress >= 1) {
+    tamingEffect = null;
+    return;
+  }
+  ctx.save();
+  ctx.globalAlpha = 1 - progress;
+  ctx.fillStyle = tamingEffect.joined ? '#ffe28a' : '#ff9eae';
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 25px system-ui';
+  for (let i = 0; i < (tamingEffect.joined ? 7 : 3); i++) {
+    const turn = i * 2.399;
+    const radius = 23 + progress * 60;
+    const x = width / 2 + Math.cos(turn) * radius;
+    const y = horizon + Math.sin(turn) * radius * .55 - progress * 63;
+    ctx.fillText(tamingEffect.joined && i % 2 ? '✦' : '♥', x, y);
+  }
+  ctx.restore();
+}
+
+const rockFaces = [
+  [[0, 1, 5, 4], '#5b6961'], [[1, 2, 6, 5], '#87918a'],
+  [[2, 3, 7, 6], '#a6a99a'], [[3, 0, 4, 7], '#69786c'],
+  [[7, 6, 5, 4], '#c1c3ab']
+];
+
+function drawForestFloor(cosine, sine) {
+  if (practice) return;
+  const props = [];
+  const centerX = Math.floor(active.x), centerY = Math.floor(active.y);
+  for (let y = centerY - 9; y <= centerY + 9; y++) {
+    for (let x = centerX - 9; x <= centerX + 9; x++) {
+      if (cell(x, y) || terrainAt(active.level, x, y, 0) || (x < 7 && y < 5)) continue;
+      const hash = (Math.imul(x, 0x85ebca6b) ^ Math.imul(y, 0xc2b2ae35)) >>> 0;
+      if (hash % 23 > 2) continue;
+      const dx = x + .24 + (hash & 7) * .075 - active.x;
+      const dy = y + .24 + ((hash >>> 4) & 7) * .075 - active.y;
+      const depth = dx * cosine + dy * sine;
+      const side = dy * cosine - dx * sine;
+      if (depth < .65 || depth > 10 || Math.abs(side) > depth * .71 + .4) continue;
+      props.push({ depth, side, hash });
     }
+  }
+  props.sort((a, b) => b.depth - a.depth);
+  for (const { depth, side, hash } of props) {
+    const scale = focal / depth;
+    const screen = width / 2 + side * scale;
+    const floor = horizon + eyeHeight * scale;
+    ctx.save();
+    ctx.beginPath();
+    for (let x = Math.max(0, Math.floor(screen - scale * .25)); x < Math.min(width, screen + scale * .25); x++) {
+      if (depth < depths[x]) ctx.rect(x, 0, 1, height);
+    }
+    ctx.clip();
+    ctx.globalAlpha = 1 - depth * .045;
+    if (hash % 23 === 0) {
+      const size = .12 + ((hash >>> 8) & 7) * .009;
+      const vertices = [
+        [-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0],
+        [-.65, -.5, .76], [.55, -.72, .62], [.68, .5, 1], [-.44, .6, .9]
+      ].map(([x, z, y]) => {
+        const distance = depth + z * size;
+        return [width / 2 + (side + x * size) * focal / distance,
+          horizon + (eyeHeight - y * size) * focal / distance];
+      });
+      for (const [indices, color] of rockFaces) {
+        const points = indices.map(index => vertices[index]);
+        const [a, b, d] = points;
+        if ((b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]) >= 0) continue;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(...points[0]);
+        for (const point of points.slice(1)) ctx.lineTo(...point);
+        ctx.fill();
+      }
+    } else {
+      for (let blade = -2; blade <= 2; blade++) {
+        const tip = screen + blade * scale * .055;
+        const height = scale * (.065 + ((hash >>> (blade + 5)) & 3) * .027);
+        ctx.fillStyle = ['#89a94a', '#587f55', '#788dad', '#bb894b'][active.level];
+        ctx.beginPath();
+        ctx.moveTo(screen - scale * .014, floor);
+        ctx.quadraticCurveTo(tip, floor - height * .8, tip + blade * 2, floor - height);
+        ctx.lineTo(screen + scale * .018, floor);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
   }
 }
 
@@ -321,23 +712,24 @@ function draw(now) {
   ctx.drawImage(art.sky, 0, 0);
   const c = Math.cos(active.angle), s = Math.sin(active.angle);
   for (let row = horizon; row < height; row += 2) {
-    const depth = focal * .5 / Math.max(1, row - horizon);
+    const depth = focal * eyeHeight / Math.max(1, row - horizon);
     const step = depth / focal;
     const left = -width / 2 * step;
     let worldX = active.x + depth * c - s * left;
     let worldY = active.y + depth * s + c * left;
-    for (let col = 0; col < width; col += 4) {
+    const floorStep = row < horizon + 16 ? 8 : 4;
+    for (let col = 0; col < width; col += floorStep) {
       const x = Math.floor(worldX), y = Math.floor(worldY);
-      const terrain = terrainColors[terrainAt(active.level, x, y, now)];
+      const terrain = practice ? null : terrainColors[terrainAt(active.level, x, y, now)];
       const detail = depth < 8 && ((Math.floor(worldX * 11) * 17 ^ Math.floor(worldY * 11) * 31) & 31) === 0;
-      ctx.fillStyle = terrain || (detail ? art.groundDetail : ground[(x + y) & 1]);
-      ctx.fillRect(col, row, 4, 2);
-      worldX -= s * step * 4;
-      worldY += c * step * 4;
+      ctx.fillStyle = terrain || (detail ? art.groundDetail : ground[(x * 13 ^ y * 7 ^ (x >> 1)) & 1]);
+      ctx.fillRect(col, row, floorStep, 2);
+      worldX -= s * step * floorStep;
+      worldY += c * step * floorStep;
     }
   }
-  ctx.fillStyle = 'rgba(25, 30, 42, .20)';
-  ctx.fillRect(0, horizon, width, 16);
+  ctx.fillStyle = art.floorMist;
+  ctx.fillRect(0, horizon, width, horizon);
   ctx.imageSmoothingEnabled = false;
   for (let col = 0; col < width; col++) {
     const offset = (col - width / 2) / focal;
@@ -346,23 +738,49 @@ function draw(now) {
     const scale = focal / hit.distance;
     const texel = Math.floor(hit.u * art.tileSize);
     const isTree = hit.material === 1;
-    const bottom = horizon + scale * .5;
-    const trunkTop = horizon - scale * (isTree ? 1.04 : .5);
-    const crown = horizon - scale * (1.42 + Math.sin(hit.u * 12) * .06);
+    const bottom = horizon + scale * eyeHeight;
+    const variation = ((hit.x * 17 + hit.y * 11) & 7) / 7;
+    const treeHeight = 1.65 + variation * .72;
+    const wallHeight = isTree ? treeHeight : 1;
+    const top = bottom - scale * wallHeight;
     const wall = isTree ? art.bark : art.stone;
-    ctx.drawImage(wall, texel, 0, 1, art.tileSize, col, trunkTop, 1, bottom - trunkTop);
-    if (isTree) ctx.drawImage(art.leaves, texel, 0, 1, art.tileSize, col, crown, 1, scale * .58);
-    ctx.globalAlpha = Math.min(.49, (hit.side ? .15 : .04) + hit.distance * .026);
-    ctx.fillStyle = '#172839';
-    const shadeTop = isTree ? crown : trunkTop;
+    const crown = top - scale * (.12 + hit.curve * .48);
+    const foliageHeight = scale * (.45 + hit.curve * .7);
+    ctx.drawImage(wall, texel, 0, 1, art.tileSize, col, top, 1, scale * wallHeight);
+    if (isTree) ctx.drawImage(art.leaves, texel, 0, 1, art.tileSize, col, crown, 1, foliageHeight);
+    const shadeTop = isTree ? crown : top;
+    ctx.globalAlpha = (1 - hit.light) * .54;
+    ctx.fillStyle = '#171d2b';
+    ctx.fillRect(col, shadeTop, 1, bottom - shadeTop);
+    ctx.globalAlpha = Math.min(.83, Math.max(0, (hit.distance - 2) * .036));
+    ctx.fillStyle = art.fog;
     ctx.fillRect(col, shadeTop, 1, bottom - shadeTop);
     ctx.globalAlpha = 1;
+    if (shortcut?.x === hit.x && shortcut.y === hit.y) {
+      ctx.fillStyle = '#50f1cd';
+      ctx.fillRect(col, bottom - scale * .67, 1, scale * .09);
+    }
   }
 
+  drawForestFloor(c, s);
+  for (const sloth of sloths) {
+    if (!canEncounter(active, sloth)) continue;
+    for (const [i, track] of (sloth.tracks || []).entries()) {
+      if (now - track.at > 26000) continue;
+      const dx = track.x - active.x, dy = track.y - active.y;
+      const distance = dx * c + dy * s;
+      if (distance < .5 || distance > 13) continue;
+      const screen = Math.round(width / 2 + (dy * c - dx * s) * focal / distance);
+      if (screen < 0 || screen >= width || distance >= depths[screen]) continue;
+      const mark = Math.max(2, Math.min(7, focal / distance * .016));
+      ctx.fillStyle = '#f6d574';
+      ctx.fillRect(screen + (i % 2 ? mark : -mark), horizon + focal / distance * eyeHeight, mark, Math.max(2, mark / 2));
+    }
+  }
   target = null;
   const sprites = [];
   for (const sloth of sloths) {
-    if (encounterResolved(active, sloth.id)) continue;
+    if (!canEncounter(active, sloth)) continue;
     const dx = sloth.x - active.x, dy = sloth.y - active.y;
     const distance = dx * c + dy * s;
     if (distance < .16) continue;
@@ -374,18 +792,52 @@ function draw(now) {
     if (sprite.distance <= 2.5 && sprite.distance < depths[width / 2] &&
         Math.abs(sprite.screen - width / 2) < focal * .31 / sprite.distance) target = sprite.sloth;
   }
+  seedTiles.forEach(([x, y], index) => {
+    if (active.seedsFound?.[active.level]?.includes(index)) return;
+    const dx = x + .5 - active.x, dy = y + .5 - active.y;
+    const distance = dx * c + dy * s;
+    if (distance < .2) return;
+    const screen = Math.round(width / 2 + (dy * c - dx * s) * focal / distance);
+    if (screen < 0 || screen >= width || distance >= depths[screen]) return;
+    const mark = Math.max(2, Math.min(9, focal / distance * .035));
+    ctx.fillStyle = '#f196ff';
+    ctx.fillRect(screen - mark / 2, Math.min(height - 8, horizon + focal / distance * (eyeHeight - .28)), mark, mark);
+  });
+  if (active.night) {
+    ctx.fillStyle = nightShade;
+    ctx.fillRect(0, 0, width, height);
+    if (lantern) {
+      ctx.fillStyle = lanternGlow;
+      ctx.fillRect(0, 0, width, height);
+    }
+  }
+  drawTaming(now);
   const swing = Math.max(0, 1 - (now - lastSwing) / 260);
   ctx.save();
-  ctx.translate(width * .86, height + 5);
+  ctx.translate(width * .86 + Math.sin(walkingPhase) * cameraSway, height + 5 + Math.cos(walkingPhase * 2) * cameraSway * .35);
   ctx.rotate(-.53 - swing * .8);
-  ctx.fillStyle = '#303d51';
-  ctx.fillRect(-7, -96, 14, 76);
-  ctx.fillStyle = '#e0edfa';
-  ctx.fillRect(-4, -93, 8, 69);
-  ctx.fillStyle = '#cca15a';
-  ctx.fillRect(-16, -24, 32, 6);
-  ctx.fillStyle = '#6f4a35';
-  ctx.fillRect(-4, -18, 8, 20);
+  const steel = ctx.createLinearGradient(-7, 0, 7, 0);
+  steel.addColorStop(0, '#506a82');
+  steel.addColorStop(.46, '#eaffff');
+  steel.addColorStop(.53, '#a4bfce');
+  steel.addColorStop(1, '#385263');
+  ctx.fillStyle = steel;
+  ctx.beginPath();
+  ctx.moveTo(0, -117);
+  ctx.lineTo(7, -99);
+  ctx.lineTo(7, -23);
+  ctx.lineTo(-7, -23);
+  ctx.lineTo(-7, -99);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#805427';
+  ctx.fillRect(-18, -25, 36, 7);
+  ctx.fillStyle = '#e5b968';
+  ctx.fillRect(-17, -25, 34, 3);
+  ctx.fillStyle = '#493227';
+  ctx.fillRect(-5, -18, 10, 23);
+  ctx.fillStyle = '#ad8257';
+  for (let y = -15; y < 5; y += 5) ctx.fillRect(-4, y, 8, 2);
   ctx.restore();
   ctx.fillStyle = target ? '#ffdc69' : '#fff';
   ctx.fillRect(width / 2 - 7, horizon - 1, 14, 2);
@@ -396,12 +848,20 @@ function draw(now) {
     ctx.fillStyle = '#172839dc';
     ctx.fillRect(width / 2 - 206, 14, 412, 59);
     ctx.fillStyle = '#fff4dc';
-    ctx.fillText(varieties[target.kind][0] + ' · ' + temperament(target.kind) + ' · ' +
+    if (practice) {
+      ctx.fillText('Training dummy', width / 2, 46);
+      return;
+    }
+    ctx.fillText(varieties[target.kind][0] + ' · ' + (isSkittish(target.kind) ? 'Skittish' : temperament(target.kind)) + ' · ' +
       target.hits + '/' + trustNeeded(target.kind) + ' trust', width / 2, 31);
     ctx.fillText('Needs food with at least +' + minimumFoodPower(target.kind) + ' trust', width / 2, 49);
     const health = swordHealth(target);
     ctx.fillText('Sword HP ' + health.remaining + '/' + health.max, width / 2, 66);
   }
+}
+
+function isCrouching() {
+  return crouched || keys.has('ShiftLeft') || keys.has('ShiftRight');
 }
 
 function tick(now) {
@@ -413,15 +873,28 @@ function tick(now) {
   const forward = axis('KeyW', 'KeyS') + axis('ArrowUp', 'ArrowDown');
   const strafe = axis('KeyD', 'KeyA');
   const c = Math.cos(active.angle), s = Math.sin(active.angle);
-  const challenge = challengeEffects(active.level, active.x, active.y, now);
-  const sprint = sprintFrame(stamina, exhausted, sprintToggle || keys.has('ShiftLeft') || keys.has('ShiftRight'),
+  const challenge = practice ? { speed: 1 } : challengeEffects(active.level, active.x, active.y, now);
+  const sneaking = isCrouching();
+  const sprint = sprintFrame(stamina, exhausted, !sneaking && (sprintToggle || keys.has('KeyE')),
     Boolean(forward || strafe), dt);
   stamina = sprint.stamina;
   exhausted = sprint.exhausted;
-  const speed = dt * (sprint.sprinting ? 5.1 : 3.2) * challenge.speed / Math.max(1, Math.hypot(forward, strafe));
+  const speed = dt * (sneaking ? 1.65 : sprint.sprinting ? 5.1 : 3.2) * challenge.speed / Math.max(1, Math.hypot(forward, strafe));
+  const previousX = active.x, previousY = active.y;
   move((c * forward - s * strafe) * speed, (s * forward + c * strafe) * speed);
-  if (!busy && challenge.push) move(0, challenge.push * dt);
-  if (!busy && challenge.damage && now >= nextTerrainHit) {
+  const distanceMoved = Math.hypot(active.x - previousX, active.y - previousY);
+  walkingPhase = (walkingPhase + distanceMoved * 6) % (Math.PI * 2);
+  const ease = Math.min(1, dt * 13);
+  cameraSway += ((distanceMoved > .001 ? (sprint.sprinting ? 4 : 2) : 0) - cameraSway) * ease;
+  const heightGoal = sneaking ? .37 : .52;
+  eyeHeight += (heightGoal + Math.sin(walkingPhase * 2) * cameraSway * .003 - eyeHeight) * ease;
+  if (practice) {
+    if (forward) updatePractice('walk');
+    if (sneaking) updatePractice('crouch');
+    if (sprint.sprinting) updatePractice('sprint');
+  }
+  if (!busy && !practice && challenge.push) move(0, challenge.push * dt);
+  if (!busy && !practice && challenge.damage && now >= nextTerrainHit) {
     nextTerrainHit = now + 1100;
     active.health -= challenge.damage;
     const knockout = active.health <= 0;
@@ -431,8 +904,11 @@ function tick(now) {
     message(knockout ? 'You returned to camp. Your collection is safe.' : 'Terrain damage · ' + challenge.damage + ' HP.');
     persist().catch(error => message('Save failed. ' + error.message));
   }
-  if (!busy) runWildSloths(active, sloths, now, dt, cell, clearPath);
-  const hit = busy ? null : wildAttack(active, sloths, now, clearPath);
+  if (!busy && !practice) autoWildSpawn(now);
+  if (!busy && !practice) collectSeed();
+  if (!busy && !practice) runWildSloths(active, sloths, now, dt, cell, clearPath, sneaking);
+  leaveTracks(active, sloths, now);
+  const hit = busy || practice ? null : wildAttack(active, sloths, now, clearPath);
   if (hit) {
     if (hit.respawned) resetSprint();
     hurtUntil = now + 180;
@@ -441,7 +917,15 @@ function tick(now) {
       varieties[hit.sloth.kind][0] + ' hit you for ' + hit.damage + ' HP.');
     persist().catch(error => message('Save failed. ' + error.message));
   }
+  if (!busy && !practice && (forward || strafe) && now - lastPositionSave >= 12000) {
+    lastPositionSave = now;
+    persist().catch(error => message('Autosave failed. ' + error.message));
+  }
   draw(now);
+  if (!busy && !practice && target && recordSighting(active, target.kind)) {
+    renderWildlife();
+    persist().catch(error => message('Could not save your sighting. ' + error.message));
+  }
   const sword = byId('sword');
   const cooling = now - lastSwing < 420;
   if (sword.disabled !== cooling) sword.disabled = cooling;
@@ -468,14 +952,18 @@ function renderFood() {
 }
 
 function tame() {
-  if (busy || !active) return;
+  if (busy || !active || practice) return;
   const selector = byId('tameFood');
   if (selector.value === '') {
     message('Harvest food in the Garden or buy a pack in the Battle Shop.');
     return;
   }
-  if (!target || encounterResolved(active, target.id)) {
+  if (!target || !canEncounter(active, target)) {
     message('Get close to a wild sloth and aim at it to offer food.');
+    return;
+  }
+  if (isSkittish(target.kind) && !isCrouching()) {
+    message('This sloth is skittish. Crouch before offering food.');
     return;
   }
   const now = performance.now();
@@ -489,6 +977,7 @@ function tame() {
   const result = offerFood(active, target.id, target.kind, item);
   if (!result) return;
   lastOffer = now;
+  tamingEffect = { time: now, joined: result.tamed };
   target.hits = result.progress;
   renderFood();
   const name = varieties[target.kind][0];
@@ -506,7 +995,12 @@ function swingSword() {
   const now = performance.now();
   if (now - lastSwing < 420) return;
   lastSwing = now;
-  if (!target || encounterResolved(active, target.id)) {
+  if (practice) {
+    message(target?.dummy ? 'Training dummy hit.' : 'Move closer and aim at the training dummy.');
+    if (target?.dummy) updatePractice('sword');
+    return;
+  }
+  if (!target || !canEncounter(active, target)) {
     message('Get close to a wild sloth and aim at it to swing the sword.');
     return;
   }
@@ -526,7 +1020,7 @@ byId('create').addEventListener('submit', async event => {
   busy = true;
   const world = {
     id: crypto.randomUUID(), name: byId('name').value.trim() || 'Canopy Camp',
-    seed: crypto.getRandomValues(new Uint32Array(1))[0], ...camp, health: maxHealth, tamed: [], rules: 6
+    seed: crypto.getRandomValues(new Uint32Array(1))[0], ...camp, health: maxHealth, tamed: [], rules: 7
   };
   active = world;
   worlds.push(world);
@@ -540,6 +1034,8 @@ async function leaveWorld(destination) {
   busy = true;
   try {
     await persist();
+    const leavingPractice = Boolean(practice);
+    practice = null;
     cancelAnimationFrame(frame);
     if (document.pointerLockElement === canvas) document.exitPointerLock();
     resetInput();
@@ -549,7 +1045,7 @@ async function leaveWorld(destination) {
       location.assign(destination);
     } else {
       renderMenu();
-      message('World saved.');
+      message(leavingPractice ? 'Left the practice clearing.' : 'World saved.');
     }
   } catch (error) { message(error.message); }
   finally { busy = false; }
@@ -566,7 +1062,7 @@ for (const link of document.querySelectorAll('[data-save-world]')) {
 
 document.addEventListener('keydown', event => {
   if (!active || byId('play').hidden || ['SELECT', 'INPUT'].includes(document.activeElement?.tagName) || (event.code === 'Space' && document.activeElement?.tagName === 'BUTTON')) return;
-  if (!/^(Key[WASD]|Arrow(Left|Right|Up|Down)|Shift(Left|Right)|Space|KeyF)$/.test(event.code)) return;
+  if (!/^(Key[WASDE]|Arrow(Left|Right|Up|Down)|Shift(Left|Right)|Space|KeyF)$/.test(event.code)) return;
   event.preventDefault();
   if (event.code === 'Space' && !event.repeat) tame();
   if (event.code === 'KeyF' && !event.repeat) swingSword();
@@ -600,14 +1096,47 @@ for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
 canvas.addEventListener('click', event => {
   if (event.pointerType === 'touch' || event.pointerType === 'pen' ||
       event.sourceCapabilities?.firesTouchEvents) return;
-  if (document.pointerLockElement === canvas) tame();
-  else canvas.requestPointerLock?.()?.catch(() => message('Use the arrow keys to turn.'));
+  swingSword();
+  if (document.pointerLockElement !== canvas) {
+    canvas.requestPointerLock?.()?.catch(() => message('Use the arrow keys to turn.'));
+  }
+});
+canvas.addEventListener('contextmenu', event => {
+  event.preventDefault();
+  if (event.pointerType === 'touch' || event.pointerType === 'pen' ||
+      event.sourceCapabilities?.firesTouchEvents) return;
+  swingSword();
 });
 document.addEventListener('mousemove', event => {
   if (active && document.pointerLockElement === canvas) active.angle += event.movementX * .003;
 });
+byId('matchFood').addEventListener('click', () => {
+  if (!active || !target || !canEncounter(active, target)) {
+    message('Aim at a nearby wild sloth first.');
+    return;
+  }
+  const minimum = minimumFoodPower(target.kind);
+  const candidates = foods.map((_, item) => item).filter(item => active.food?.[item] && foodPower(item) >= minimum);
+  candidates.sort((a, b) => foodPower(a) - foodPower(b));
+  const item = candidates[0];
+  if (item === undefined) {
+    message('Your bag has no food worth +' + minimum + ' trust or more.');
+    return;
+  }
+  byId('tameFood').value = String(item);
+  message('Selected ' + foods[item][0] + '.');
+});
 byId('tame').addEventListener('click', tame);
 byId('sword').addEventListener('click', swingSword);
+function toggleCrouch() {
+  crouched = !crouched;
+  byId('crouchToggle').setAttribute('aria-pressed', String(crouched));
+}
+byId('crouchToggle').addEventListener('click', toggleCrouch);
+byId('lanternToggle').addEventListener('click', () => {
+  lantern = !lantern;
+  byId('lanternToggle').setAttribute('aria-pressed', String(lantern));
+});
 byId('sprintToggle').addEventListener('click', () => {
   sprintToggle = !sprintToggle;
   byId('sprintToggle').setAttribute('aria-pressed', String(sprintToggle));
@@ -617,20 +1146,56 @@ byId('mapToggle').addEventListener('click', () => {
   byId('mapToggle').textContent = map.hidden ? 'Show Map' : 'Hide Map';
   byId('mapToggle').setAttribute('aria-pressed', String(!map.hidden));
 });
+map.addEventListener('click', event => {
+  if (!active || !mapCrop) return;
+  const rect = map.getBoundingClientRect();
+  const { scale, zoom, left, top } = mapCrop;
+  const x = Math.floor((((event.clientX - rect.left) / rect.width * map.width) / zoom + left) / scale);
+  const y = Math.floor((((event.clientY - rect.top) / rect.height * map.height) / zoom + top) / scale);
+  if (grid[y]?.[x] !== 0) {
+    message('Choose a clear tile for your waypoint.');
+    return;
+  }
+  waypoint = { x: x + .5, y: y + .5 };
+});
+byId('clearWaypoint').addEventListener('click', () => { waypoint = null; });
+byId('mapZoom').addEventListener('click', () => {
+  localMap = !localMap;
+  byId('mapZoom').textContent = localMap ? 'Show whole map' : 'Zoom minimap';
+  byId('mapZoom').setAttribute('aria-pressed', String(localMap));
+});
+
+function nearbyThreat() {
+  return sloths.some(sloth => canEncounter(active, sloth) && sloth.attackAt &&
+    Math.hypot(active.x - sloth.x, active.y - sloth.y) <= 1.65);
+}
+
+byId('campReturn').addEventListener('click', () => {
+  if (!active || busy) return;
+  if (nearbyThreat()) {
+    message('Move away from the attacking sloth before returning to camp.');
+    return;
+  }
+  Object.assign(active, camp);
+  target = null;
+  saveUpdate('Returned to camp.');
+  canvas.focus();
+});
 byId('restCamp').addEventListener('click', () => {
   if (!active || busy) return;
   if (Math.hypot(active.x - camp.x, active.y - camp.y) > 1) {
     message('Return to the starting spot to rest.');
     return;
   }
-  if (sloths.some(sloth => !encounterResolved(active, sloth.id) && sloth.attackAt &&
-      Math.hypot(active.x - sloth.x, active.y - sloth.y) <= 1.65)) {
+  if (nearbyThreat()) {
     message('Move away from the attacking sloth before resting.');
     return;
   }
   active.health = maxHealth;
+  active.night = !active.night;
+  target = null;
   renderHealth();
-  saveUpdate('Rested at camp.');
+  saveUpdate(active.night ? 'Rested until nightfall. Night sloths are out.' : 'Rested until sunrise.');
 });
 byId('level').addEventListener('change', event => {
   byId('travel').disabled = !active || Number(event.target.value) === active.level;
@@ -640,16 +1205,54 @@ byId('travel').addEventListener('click', () => {
   if (!active || busy || level > unlockedLevel(active)) return;
   Object.assign(active, { level, x: 3.5, y: 3.5, angle: 0 });
   target = null;
-  buildWorld((active.seed + level * 7919) >>> 0);
+  buildWorld();
   saveUpdate('Entered ' + levels[level][0] + '.');
   canvas.focus();
 });
-byId('rollSpawn').addEventListener('click', () => {
-  if (!active || busy || activeRoll() !== null || active.rolls[active.level] >= rollsPerBiome) return;
-  const id = rollId(active.level, ++active.rolls[active.level]);
-  const kind = slothKind(active, id);
-  sloths.push({ id, x: 4.7, y: 2.45, kind, hits: 0 });
-  saveUpdate('Wild spawn: ' + varieties[kind][0] + ' · ' + varieties[kind][2] + '.');
+byId('claimChallenge').addEventListener('click', () => {
+  if (!active || busy || !challengeMet(active, active.level) || active.challengeRewards?.includes(active.level)) return;
+  (active.challengeRewards ??= []).push(active.level);
+  const before = active.coins;
+  active.coins = Math.min(10000, before + biomeGoals[active.level].reward);
+  saveUpdate('Challenge complete · +' + (active.coins - before) + ' coins.');
+});
+byId('startPractice').addEventListener('click', () => {
+  if (busy || active) return;
+  practice = new Set();
+  enter({ name: 'Practice Clearing', seed: 1, ...camp, tamed: [], rules: 7 });
+});
+
+byId('claimCampQuest').addEventListener('click', async () => {
+  if (!active || busy || practice) return;
+  const before = { garden: structuredClone(active.garden), coins: active.coins,
+    campRewards: active.campRewards?.slice() };
+  const reward = claimCampQuest(active, active.level);
+  if (!reward) return;
+  busy = true;
+  renderCampQuest();
+  try {
+    await persist();
+    collection();
+    message(reward);
+  } catch (error) {
+    Object.assign(active, before);
+    if (!before.campRewards) delete active.campRewards;
+    renderCampQuest();
+    message('Could not claim the reward. ' + error.message);
+  } finally {
+    busy = false;
+  }
+});
+
+byId('clearTrail').addEventListener('click', () => {
+  if (!active || busy || !shortcut || active.shortcuts?.includes(active.level) ||
+      Math.hypot(active.x - shortcut.approach.x, active.y - shortcut.approach.y) > 1) return;
+  (active.shortcuts ??= []).push(active.level);
+  grid[shortcut.y][shortcut.x] = 0;
+  seedRouteKey = null;
+  buildMinimap();
+  saveUpdate('Shortcut cleared. This trail will stay open.');
+  canvas.focus();
 });
 const viewport = byId('viewport');
 byId('fullscreen').addEventListener('click', async () => {

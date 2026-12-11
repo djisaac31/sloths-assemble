@@ -68,6 +68,11 @@ export function forestArt(level, width, height) {
     sky.fill();
   }
 
+  const mist = surface(width, height * 2).createLinearGradient(0, height, 0, height * 2);
+  mist.addColorStop(0, theme.ridge[0] + 'e8');
+  mist.addColorStop(.18, theme.ridge[0] + '70');
+  mist.addColorStop(.67, theme.ridge[0] + '00');
+
   const tileSize = 64;
   const texture = (color, mode) => {
     const tile = surface(tileSize, tileSize);
@@ -78,14 +83,39 @@ export function forestArt(level, width, height) {
       tile.fillStyle = i % 3 ? '#141d2632' : '#ffe5ae35';
       if (mode === 'leaf') {
         tile.fillStyle = i % 4 ? color + 'd0' : theme.detail + 'a0';
-        tile.fillRect(x, y, 3 + random() * 8, 2 + random() * 5);
+        tile.beginPath();
+        tile.ellipse(x, y, 2 + random() * 5, 1 + random() * 3, random() * Math.PI, 0, Math.PI * 2);
+        tile.fill();
       } else {
         tile.fillRect(x, y, mode === 'bark' ? 1 + random() * 3 : 3 + random() * 13,
           mode === 'bark' ? 5 + random() * 22 : 1 + random() * 4);
       }
     }
+    const relief = tile.createLinearGradient(0, 0, 0, tileSize);
+    relief.addColorStop(0, '#fff2c43b');
+    relief.addColorStop(.54, '#17282e00');
+    relief.addColorStop(1, '#121d2766');
+    tile.fillStyle = relief;
+    tile.fillRect(0, 0, tileSize, tileSize);
     return tile.canvas;
   };
   return { sky: sky.canvas, bark: texture(theme.bark, 'bark'), stone: texture(theme.stone, 'stone'),
-    leaves: texture(theme.leaf, 'leaf'), tileSize, groundDetail: theme.detail };
+    leaves: texture(theme.leaf, 'leaf'), tileSize, groundDetail: theme.detail, fog: theme.ridge[0], floorMist: mist };
+}
+
+export function shadedSloth(pixels) {
+  const sprite = surface(64, 64);
+  sprite.scale(4, 4);
+  for (const [x, y, width, height, color] of pixels) {
+    sprite.fillStyle = color;
+    sprite.fillRect(x, y, width, height);
+  }
+  sprite.globalCompositeOperation = 'source-atop';
+  const form = sprite.createRadialGradient(6, 4, 1, 7, 6, 11);
+  form.addColorStop(0, '#fff3cb45');
+  form.addColorStop(.46, '#ffffff00');
+  form.addColorStop(1, '#101f3c7d');
+  sprite.fillStyle = form;
+  sprite.fillRect(0, 0, 16, 16);
+  return sprite.canvas;
 }

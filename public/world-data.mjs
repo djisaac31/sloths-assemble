@@ -1,3 +1,5 @@
+import { challengeMet } from './biome-goals.mjs?v=47';
+
 export const guestKey = 'sloths-assemble-worlds-v1';
 export const slothsPerWorld = 10;
 const speciesAbilities = ['Fire Breath', 'Quick Dash', 'Guard', 'Healing Mist', 'Vine Snare', 'Rally', 'Crown Slam', 'Alfred’s Blessing',
@@ -193,7 +195,8 @@ export function portalProgress(world, level) {
   if (!goal) return { count: captured.length, met: true };
   const [rarity, needed] = goal;
   const hasRarity = captured.some(id => varieties[slothKind(world, id)][2] === rarity);
-  const met = captured.length >= needed && (!(world.rules >= 3) || hasRarity);
+  const met = captured.length >= needed && (!(world.rules >= 3) || hasRarity) &&
+    (!(world.rules >= 7) || challengeMet(world, level));
   return { count: captured.length, needed, rarity, hasRarity, met };
 }
 
@@ -231,7 +234,9 @@ export const foods = [
   ['Alfred’s Feast Fettuccine Alfredo', 8, 15],
   ['Canopy Trail Mix', 2, 2], ['Honeyfruit Mash', 1, 3],
   ['Swiftseed Bar', 5, 1], ['Wildflower Granola', 3, 3],
-  ['Thunder Acorn Cake', 2, 5], ['Golden Orchard Tart', 4, 4]
+  ['Thunder Acorn Cake', 2, 5], ['Golden Orchard Tart', 4, 4],
+  ['Pearleaf Bites', 2, 3], ['Appleblossom Crisp', 4, 2], ['Sunfruit Skewer', 5, 3],
+  ['Moonberry Preserve', 4, 5], ['Starfruit Crumble', 6, 4], ['Midnight Nectar', 7, 5]
 ];
 export const packs = [
   ['Forager Pack', 24, [['Common', 80, [0]], ['Uncommon', 20, [1]]]],
@@ -240,7 +245,9 @@ export const packs = [
     ['Common', 32.95, [2, 7]], ['Uncommon', 24, [3, 8]], ['Rare', 17, [4, 9]],
     ['Epic', 11, [5, 10]], ['Legendary', 7, [11, 12]], ['Mythical', 5, [13, 14]],
     ['Supreme King', 3, [6, 15]], ['Alfred', .05, [16, 17]]
-  ]]
+  ]],
+  ['Orchard Basket', 70, [['Common', 50, [24]], ['Uncommon', 35, [25]], ['Rare', 15, [26]]]],
+  ['Moonlit Picnic', 125, [['Rare', 60, [27]], ['Epic', 30, [28]], ['Legendary', 10, [29]]]]
 ];
 export const armour = [
   ['Leafweave Vest', 2, 1], ['Barkplate', 0, 4], ['Silverwind Mail', 4, 3],

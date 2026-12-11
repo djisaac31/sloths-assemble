@@ -1,4 +1,5 @@
-import { api, armour, armourPacks, foods, guestKey, loadWorlds, ownsSloth, packs, slothStats, statsText } from './world-data.mjs?v=39';
+import { foodPower } from './garden-data.mjs?v=51';
+import { api, armour, armourPacks, foods, guestKey, loadWorlds, ownsSloth, packs, slothStats, statsText } from './world-data.mjs?v=49';
 import { bonusChance, prepareShop, shopOrder } from './shop-data.mjs?v=30';
 
 const byId = id => document.getElementById(id);
@@ -12,7 +13,7 @@ const slothSelect = byId('shopSloth');
 let user, worlds = [], busy = false;
 let reward;
 const reveal = byId('packReveal');
-const foodStyles = [['fern', '🍃'], ['sun', '🍯'], ['pasta', '🍝']];
+const foodStyles = [['fern', '🍃'], ['sun', '🍯'], ['pasta', '🍝'], ['orchard', '🍐'], ['moon', '🌙']];
 const armourStyles = [['bark', '🛡'], ['silver', '✦'], ['crown', '♛']];
 
 function button(text, order, disabled = false) {
@@ -23,9 +24,17 @@ function button(text, order, disabled = false) {
   return control;
 }
 
+function qualifyingChance(tiers, minimum) {
+  return tiers.reduce((sum, [, chance, items]) =>
+    sum + chance * items.filter(item => foodPower(item) >= minimum).length / items.length, 0);
+}
+
 function showPacks(container, listings, items, coins, isArmour) {
   container.replaceChildren();
+  const minimum = isArmour ? 0 : Number(byId('foodStrength').value);
   listings.forEach(([name, price, contents], item) => {
+    const chance = minimum ? qualifyingChance(contents, minimum) : 0;
+    if (minimum && !chance) return;
     const card = make('div');
     card.className = 'pack-card';
     const [theme, symbol] = (isArmour ? armourStyles : foodStyles)[item];
@@ -47,15 +56,19 @@ function showPacks(container, listings, items, coins, isArmour) {
       for (const [rarity, chance, drops] of contents) {
         const tier = make('li');
         tier.append(make('strong', rarity + ' · ' + chance + '%'),
-          make('span', drops.map(id => items[id][0]).join(' / ')));
+          make('span', drops.map(id => items[id][0] + ' (+' + foodPower(id) + ' trust)').join(' / ')));
         odds.append(tier);
       }
       details.append(odds);
     }
-    info.append(make('h3', name), details);
+    info.append(make('h3', name));
+    if (minimum) info.append(make('p', new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(chance) +
+      '% chance of food with +' + minimum + ' trust or more'));
+    info.append(details);
     card.append(wrapper, info, button('Buy Pack · ' + price + ' coins', { type: 'buy', item, armour: isArmour }, coins < price));
     container.append(card);
   });
+  if (!container.children.length) container.append(make('p', 'No packs contain food that strong.'));
 }
 
 function showReveal(result, order) {
@@ -158,10 +171,17 @@ async function purchase(order) {
 
 worldSelect.addEventListener('change', () => { slothSelect.value = ''; render(); });
 slothSelect.addEventListener('change', render);
+byId('foodStrength').addEventListener('change', render);
 try {
   ({ user, worlds } = await loadWorlds());
   for (const world of worlds) worldSelect.add(new Option(world.name, world.id));
-  const preferred = new URLSearchParams(location.search).get('world');
+  const params = new URLSearchParams(location.search);
+  const preferred = params.get('world');
+  const filter = byId('foodStrength');
+  for (let strength = 3; strength <= Math.max(...foods.map((_, item) => foodPower(item))); strength++) {
+    filter.add(new Option('+' + strength + ' trust or more', strength));
+  }
+  if (Array.from(filter.options).some(option => option.value === params.get('trust'))) filter.value = params.get('trust');
   if (worlds.some(world => world.id === preferred)) worldSelect.value = preferred;
   byId('noWorlds').hidden = worlds.length > 0;
   byId('shopContent').hidden = !worlds.length;

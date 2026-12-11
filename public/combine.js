@@ -1,4 +1,4 @@
-import { api, foods, fusionRecipes, guestKey, isWildId, loadWorlds, ownsSloth, slothKind, slothStats, statsText, varieties } from './world-data.mjs?v=39';
+import { api, foods, fusionRecipes, guestKey, isWildId, loadWorlds, ownsSloth, slothKind, slothStats, statsText, varieties } from './world-data.mjs?v=49';
 import { prepareShop, shopOrder } from './shop-data.mjs?v=36';
 
 const byId = id => document.getElementById(id);

@@ -1,4 +1,4 @@
-import { varieties } from './world-data.mjs?v=39';
+import { varieties } from './world-data.mjs?v=49';
 
 const masks = ['#80563f', '#523b47', '#4c5435', '#3c5962', '#654628', '#593657', '#4e4e6f', '#294a43'];
 const ornaments = [

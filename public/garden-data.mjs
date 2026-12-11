@@ -1,4 +1,5 @@
-import { foods, rarityOrder, varieties } from './world-data.mjs?v=39';
+import { seedBalance } from './biome-goals.mjs?v=47';
+import { foods, rarityOrder, varieties } from './world-data.mjs?v=49';
 
 export const growthMs = 8000;
 const harvestLimit = 5;
@@ -11,16 +12,30 @@ export function gardenPots(world) {
   return [world.garden, ...(world.garden?.pots || [])];
 }
 
+export function emptyPot(world, index) {
+  const pot = gardenPots(world)[index];
+  return pot ? pot.nextAt === null : index === 0 && world.rules >= 7;
+}
+
+export function plantGardenPot(world, index, now = Date.now()) {
+  if (!Number.isInteger(index) || index < 0 || !emptyPot(world, index) || seedBalance(world) < 1) return false;
+  const planted = { nextAt: now + growthMs, cycle: 0, seeded: true };
+  if (index === 0) world.garden = { ...world.garden, ...planted };
+  else world.garden.pots[index - 1] = planted;
+  return true;
+}
+
 export function buyGardenPot(world, now = Date.now()) {
   const coins = world.coins ?? world.tamed.length * 8;
   if (gardenPots(world).length >= potLimit || coins < potPrice) return false;
-  world.garden ??= { nextAt: now, cycle: 0 };
-  (world.garden.pots ??= []).push({ nextAt: now + growthMs, cycle: 0 });
+  world.garden ??= { nextAt: world.rules >= 7 ? null : now, cycle: 0 };
+  (world.garden.pots ??= []).push({ nextAt: null, cycle: 0 });
   world.coins = coins - potPrice;
   return true;
 }
 
 export function gardenStatus(world, now = Date.now(), index = 0) {
+  if (emptyPot(world, index)) return { ready: 0, wait: 0 };
   const nextAt = gardenPots(world)[index]?.nextAt ?? now;
   const ready = Math.max(0, Math.min(harvestLimit, 1 + Math.floor((now - nextAt) / growthMs)));
   return { ready, wait: ready ? 0 : nextAt - now };
@@ -48,6 +63,7 @@ export function harvestGarden(world, now = Date.now(), index = 0) {
     const updated = { ...pot, nextAt: firstReadyAt + collected * growthMs, cycle };
     if (index === 0) world.garden = updated;
     else world.garden.pots[index - 1] = updated;
+    world.garden.harvested = Math.min(5, (world.garden.harvested ?? 0) + collected);
   }
   return yields;
 }

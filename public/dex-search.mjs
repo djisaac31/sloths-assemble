@@ -1,4 +1,4 @@
-import { varieties } from './world-data.mjs?v=39';
+import { varieties } from './world-data.mjs?v=49';
 
 export function dexMatches(query, rarity) {
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);

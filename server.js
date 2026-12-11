@@ -7,7 +7,10 @@ const { resolveLineup } = require('./lineups');
 const { dataDirectory, writeJson } = require('./storage');
 const { leaderboardStore } = require('./leaderboard');
 const worldData = import('./public/world-data.mjs');
+const biomeGoals = import('./public/biome-goals.mjs');
+const biomeMap = import('./public/biome-map.mjs');
 const gardenData = import('./public/garden-data.mjs');
+const campProgress = import('./public/camp-progress.mjs');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
@@ -218,18 +221,22 @@ async function handleApi(req, res, pathname) {
     return sendJson(res, 200, { user: session ? { username: session.username } : null });
   }
 
-  if (['/api/garden/harvest', '/api/garden/buy'].includes(pathname) && req.method === 'POST') {
+  if (['/api/garden/harvest', '/api/garden/buy', '/api/garden/plant'].includes(pathname) && req.method === 'POST') {
     const session = sessionFromRequest(req);
     if (!session) return sendJson(res, 401, { error: 'Log in again to harvest.' });
     if (!allowedOrigin(req)) return sendJson(res, 403, { error: 'Request blocked.' });
     const body = await readBody(req);
-    const { harvestGarden, harvestAllPots, buyGardenPot } = await gardenData;
+    const { harvestGarden, harvestAllPots, buyGardenPot, plantGardenPot } = await gardenData;
     const response = await updateUsers(users => {
       const user = users.find(item => item.id === session.userId);
       const world = user?.worlds?.find(item => item.id === body?.id);
       if (!world) return [404, { error: 'Saved world not found.' }];
       if (pathname === '/api/garden/buy') {
         if (!buyGardenPot(world)) return [409, { error: 'You need more coins or already have the maximum number of pots.' }];
+        return [200, { world }];
+      }
+      if (pathname === '/api/garden/plant') {
+        if (!plantGardenPot(world, body.pot)) return [409, { error: 'You need a seed and an empty pot.' }];
         return [200, { world }];
       }
       const yields = body.pot === 'all' ? harvestAllPots(world) : harvestGarden(world, Date.now(), body.pot ?? 0);
@@ -249,7 +256,8 @@ async function handleApi(req, res, pathname) {
       if (!allowedOrigin(req)) return sendJson(res, 403, { error: 'Request blocked.' });
       const world = await readBody(req);
       const gardenRules = await gardenData;
-      if (!validWorld(world, await worldData, gardenRules)) return sendJson(res, 400, { error: 'Invalid world save.' });
+      const { campQuest } = await campProgress;
+      if (!validWorld(world, await worldData, gardenRules, await biomeMap, await biomeGoals)) return sendJson(res, 400, { error: 'Invalid world save.' });
       const response = await updateUsers(users => {
         const user = users.find(item => item.id === session.userId);
         if (!user) return [401, { error: 'Log in again to save.' }];
@@ -257,10 +265,22 @@ async function handleApi(req, res, pathname) {
         const index = worlds.findIndex(item => item.id === world.id);
         if (index < 0 && worlds.length >= 12) return [409, { error: 'World limit reached.' }];
         const { gardenPots } = gardenRules;
-        const previous = gardenPots(worlds[index] || {});
+        const previousWorld = worlds[index] || {};
+        const previous = gardenPots(previousWorld);
+        const oldRewards = previousWorld.campRewards ?? [];
+        const rewards = world.campRewards ?? [];
+        if (oldRewards.some(level => !rewards.includes(level)) ||
+            rewards.some(level => !oldRewards.includes(level) && !campQuest(world, level).ready)) {
+          return [409, { error: 'Camp quest progress changed. Reopen this world.' }];
+        }
+        if (rewards.includes(0) && !oldRewards.includes(0) && previous.length < gardenRules.potLimit) {
+          previous.push({ nextAt: null, cycle: 0 });
+        }
         const current = gardenPots(world);
-        if (current.length !== previous.length || current.some((pot, i) =>
-          pot?.nextAt !== previous[i]?.nextAt || pot?.cycle !== previous[i]?.cycle)) {
+        if ((world.garden?.harvested ?? 0) !== (previousWorld.garden?.harvested ?? 0) ||
+            current.length !== previous.length || current.some((pot, i) =>
+          pot?.nextAt !== previous[i]?.nextAt || pot?.cycle !== previous[i]?.cycle ||
+          pot?.seeded !== previous[i]?.seeded)) {
           return [409, { error: 'This garden changed. Reopen the world before saving.' }];
         }
         if (index < 0) worlds.push(world);
@@ -317,12 +337,23 @@ function uniqueSquadMembers(squads) {
   return new Set(members).size === members.length;
 }
 
-function validWorld(world, catalogue, garden) {
+function validPot(pot) {
+  return pot && (pot.nextAt === null || Number.isSafeInteger(pot.nextAt)) &&
+    Number.isInteger(pot.cycle) && pot.cycle >= 0 && pot.cycle < 5 &&
+    (pot.seeded === undefined || (pot.seeded === true && pot.nextAt !== null));
+}
+
+function validBiomeList(list, count) {
+  return Array.isArray(list) && list.length <= count && new Set(list).size === list.length &&
+    list.every(level => Number.isInteger(level) && level >= 0 && level < count);
+}
+
+function validWorld(world, catalogue, garden, maps, goals) {
   const capacity = catalogue.totalWildEncounters + catalogue.fusionRecipes.length;
   return world && typeof world.id === 'string' && /^[a-f0-9-]{36}$/.test(world.id) &&
     typeof world.name === 'string' && world.name.trim().length > 0 && world.name.length <= 32 &&
     Number.isInteger(world.seed) && world.seed >= 0 && world.seed <= 0xffffffff &&
-    [world.x, world.y].every(value => Number.isFinite(value) && value >= 1 && value < 23) &&
+    [world.x, world.y].every(value => Number.isFinite(value) && value >= 1 && value < maps.biomeSize(world.level ?? 0) - 1) &&
     Number.isFinite(world.angle) && (world.health === undefined ||
       (Number.isInteger(world.health) && world.health >= 1 && world.health <= 100)) &&
     Array.isArray(world.tamed) && world.tamed.length <= capacity &&
@@ -333,17 +364,32 @@ function validWorld(world, catalogue, garden) {
     (world.defeated === undefined || (Array.isArray(world.defeated) &&
       world.defeated.length <= catalogue.totalWildEncounters && new Set(world.defeated).size === world.defeated.length &&
       world.defeated.every(id => catalogue.isWildId(id) && catalogue.worldHasRolled(world, id) && !world.tamed.includes(id)))) &&
-    (world.rules === undefined || [2, 3, 4, 5, 6].includes(world.rules)) &&
+    (world.night === undefined || typeof world.night === 'boolean') &&
+    (world.rules === undefined || [2, 3, 4, 5, 6, 7].includes(world.rules)) &&
     (world.level === undefined || (Number.isInteger(world.level) && world.level >= 0 && world.level <= 3)) &&
     (world.coins === undefined || (Number.isInteger(world.coins) && world.coins >= 0 && world.coins <= 10000)) &&
     (!(world.rules >= 3) || (world.level ?? 0) <= catalogue.unlockedLevel(world)) &&
     (world.sold === undefined || (Array.isArray(world.sold) && world.sold.length <= capacity &&
       new Set(world.sold).size === world.sold.length && world.sold.every(id => world.tamed.includes(id)))) &&
-    (world.garden === undefined || (world.garden && Number.isSafeInteger(world.garden.nextAt) &&
-      Number.isInteger(world.garden.cycle) && world.garden.cycle >= 0 && world.garden.cycle < 5 &&
+    (world.seedsFound === undefined || (Array.isArray(world.seedsFound) && world.seedsFound.length === catalogue.levels.length &&
+      world.seedsFound.every(sites => Array.isArray(sites) && sites.length <= goals.seedSitesPerBiome &&
+        new Set(sites).size === sites.length &&
+        sites.every(id => Number.isInteger(id) && id >= 0 && id < goals.seedSitesPerBiome)))) &&
+    (world.challengeRewards === undefined || (Array.isArray(world.challengeRewards) &&
+      new Set(world.challengeRewards).size === world.challengeRewards.length &&
+      world.challengeRewards.every(level => Number.isInteger(level) && level >= 0 && level < catalogue.levels.length &&
+        goals.challengeMet(world, level)))) &&
+    (world.campRewards === undefined || validBiomeList(world.campRewards, catalogue.levels.length)) &&
+    (world.shortcuts === undefined || validBiomeList(world.shortcuts, catalogue.levels.length)) &&
+    (world.sightings === undefined || (world.sightings && typeof world.sightings === 'object' &&
+      !Array.isArray(world.sightings) && Object.entries(world.sightings).every(([key, period]) =>
+        /^(0|[1-9][0-9]*)$/.test(key) && Number(key) < catalogue.varieties.length * catalogue.levels.length &&
+        [1, 2, 3].includes(period)))) &&
+    (world.garden === undefined || (validPot(world.garden) &&
+      (world.garden.harvested === undefined || (Number.isInteger(world.garden.harvested) &&
+        world.garden.harvested >= 1 && world.garden.harvested <= 5)) &&
       (world.garden.pots === undefined || (Array.isArray(world.garden.pots) && world.garden.pots.length < garden.potLimit &&
-        world.garden.pots.every(pot => pot && Number.isSafeInteger(pot.nextAt) &&
-          Number.isInteger(pot.cycle) && pot.cycle >= 0 && pot.cycle < 5))))) &&
+        world.garden.pots.every(validPot))) && goals.seedBalance(world) >= 0)) &&
     (world.trust === undefined || (world.trust && typeof world.trust === 'object' && !Array.isArray(world.trust) &&
       Object.entries(world.trust).every(([key, progress]) => {
         const id = Number(key);
@@ -351,7 +397,7 @@ function validWorld(world, catalogue, garden) {
           !catalogue.encounterResolved(world, id) && Number.isInteger(progress) && progress > 0 &&
           progress < garden.trustNeeded(catalogue.slothKind(world, id));
       }))) &&
-    (world.food === undefined || (Array.isArray(world.food) && [7, 18, catalogue.foods.length].includes(world.food.length) &&
+    (world.food === undefined || (Array.isArray(world.food) && [7, 18, 24, catalogue.foods.length].includes(world.food.length) &&
       world.food.every(count => Number.isInteger(count) && count >= 0 && count <= 1000))) &&
     (world.armourBag === undefined || (Array.isArray(world.armourBag) && world.armourBag.length === 4 &&
       world.armourBag.every(count => Number.isInteger(count) && count >= 0 && count <= 1000))) &&
