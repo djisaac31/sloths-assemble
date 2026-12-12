@@ -10,6 +10,14 @@ export function buildBiomeMap(worldSeed, level) {
   const oldSize = previous.grid.length;
   const outerTiles = expanded.spawnTiles.filter(([x, y]) => x >= oldSize || y >= oldSize);
   const spawnTiles = [...previous.spawnTiles.slice(0, 12), ...outerTiles, ...previous.spawnTiles.slice(12)];
+  // Change the material of existing obstacles so seeds, paths and saves remain reachable.
+  for (let y = 2; y < expanded.grid.length - 2; y++) {
+    for (let x = 2; x < expanded.grid.length - 2; x++) {
+      if (expanded.grid[y][x] !== 1 || (x < 9 && y < 5)) continue;
+      const ridge = Math.sin((x + level * 4) * .19 + Math.sin(y * .27)) + Math.cos(y * .28 - x * .13);
+      if (ridge > [1.32, .94, 1.07, .35][level]) expanded.grid[y][x] = 3;
+    }
+  }
   return { ...expanded, spawnTiles, seedTiles: previous.seedTiles, innerTiles: previous.spawnTiles };
 }
 
@@ -80,7 +88,7 @@ export function findTrailShortcut({ grid, reachable }) {
   const candidates = [];
   for (let y = 2; y < 22; y++) {
     for (let x = 2; x < 22; x++) {
-      if (grid[y][x] !== 1) continue;
+      if (grid[y][x] !== 1 && grid[y][x] !== 3) continue;
       for (const [dx, dy] of [[1, 0], [0, 1]]) {
         const ax = x - dx, ay = y - dy;
         const bx = x + dx, by = y + dy;

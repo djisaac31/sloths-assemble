@@ -1,3 +1,4 @@
+import { fruits as powerFruits } from './fruit-powers.mjs?v=68';
 import { challengeMet } from './biome-goals.mjs?v=47';
 
 export const guestKey = 'sloths-assemble-worlds-v1';
@@ -251,12 +252,16 @@ export const packs = [
 ];
 export const armour = [
   ['Leafweave Vest', 2, 1], ['Barkplate', 0, 4], ['Silverwind Mail', 4, 3],
-  ['Summit Crownplate', 5, 6]
+  ['Summit Crownplate', 5, 6],
+  ['Fernrunner Mantle', 7, 1], ['Basalt Guard', 0, 9],
+  ['Moonlace Mail', 6, 5], ['Dawnforged Plate', 3, 10]
 ];
 export const armourPacks = [
   ['Woodland Armour Pack', 30, [0, 1]],
   ['Silverwind Armour Pack', 80, [1, 2]],
-  ['Summit Armour Pack', 155, [2, 3]]
+  ['Summit Armour Pack', 155, [2, 3]],
+  ['Cavern Armour Pack', 110, [4, 5]],
+  ['Dawn Armour Pack', 205, [6, 7]]
 ];
 
 export function slothKind(world, id) {
@@ -285,13 +290,14 @@ export function slothStats(world, id) {
   const [name, , rarity, value] = varieties[kind];
   const meals = world.meals?.[id] || [];
   const gear = armour[world.equipped?.[id]];
+  const fruit = powerFruits[world.slothFruits?.[id]];
   const tier = rarityOrder.indexOf(rarity);
   const baseSpeed = kind >= 40 ? 5 + tier * 2 + kind % 3 : 5 + kind;
   const baseStrength = kind >= 40 ? 4 + tier * 4 + kind % 3 : 4 + kind * 2;
   return {
-    name, rarity, value, ability: speciesAbilities[kind], evolution: meals.length, gear: gear?.[0] || 'None',
-    speed: meals.reduce((sum, food) => sum + foods[food][1], baseSpeed + (gear?.[1] || 0)),
-    strength: meals.reduce((sum, food) => sum + foods[food][2], baseStrength + (gear?.[2] || 0))
+    name, rarity, value, ability: speciesAbilities[kind], fruit: fruit?.name, evolution: meals.length, gear: gear?.[0] || 'None',
+    speed: Math.max(1, meals.reduce((sum, food) => sum + foods[food][1], baseSpeed + (gear?.[1] || 0) + (fruit?.speed || 0))),
+    strength: Math.max(1, meals.reduce((sum, food) => sum + foods[food][2], baseStrength + (gear?.[2] || 0) + (fruit?.strength || 0)))
   };
 }
 
@@ -302,7 +308,7 @@ export function wildHitsToTame(kind) {
 export function statsText(stats) {
   return stats.rarity + ' · Speed ' + stats.speed + ' · Strength ' + stats.strength +
     ' · Ability: ' + stats.ability + ' · Evolution ' + stats.evolution +
-    ' · Armour: ' + stats.gear + ' · Sell value ' + stats.value + ' coins';
+    (stats.fruit ? ' · Fruit: ' + stats.fruit : '') + ' · Armour: ' + stats.gear + ' · Sell value ' + stats.value + ' coins';
 }
 
 export async function api(url, options) {

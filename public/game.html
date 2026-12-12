@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Play | Sloths Assemble</title>
-  <link rel="stylesheet" href="/game.css?v=65">
+  <link rel="stylesheet" href="/game.css?v=72">
   <link rel="stylesheet" href="/menu.css?v=63">
-  <script type="module" src="/game.js?v=65.1"></script>
+  <script type="module" src="/game.js?v=73"></script>
 </head>
 <body>
   <main>
@@ -32,8 +32,26 @@
         <label for="name">World name</label>
         <input id="name" maxlength="32" placeholder="Canopy Camp">
         <button>Start Game</button>
+        <button id="startTutorial" type="submit">Start Tutorial</button>
       </form>
       <button type="button" id="startPractice">Practice Clearing</button>
+      <details class="skill-panel">
+        <summary>First-person multiplayer</summary>
+        <p id="roomGuest">First-person multiplayer needs an account on a server with online play.</p>
+        <div id="roomControls" hidden>
+          <p>Share a room code with a friend. Explore together or fight a first-person duel.</p>
+          <label for="roomLoadout">Duel fruit power</label>
+          <select id="roomLoadout"></select>
+          <button type="button" id="hostExplore">Host shared world</button>
+          <button type="button" id="hostDuel">Host 1v1 duel</button>
+          <form id="roomJoin">
+            <label for="roomCode">Room code</label>
+            <input id="roomCode" minlength="6" maxlength="6" pattern="[0-9A-Fa-f]{6}" title="Six letters A–F or numbers" required spellcheck="false" autocapitalize="characters">
+            <button>Join room</button>
+          </form>
+          <p id="roomStatus" role="status"></p>
+        </div>
+      </details>
       <div id="worlds" aria-label="Saved worlds"></div>
       <div id="emptyWorlds" class="empty-worlds" hidden>
         <h2>No saved worlds yet</h2>
@@ -43,6 +61,12 @@
     </section>
     <section id="play" hidden>
       <div class="toolbar"><strong id="worldName"></strong><small id="saveStatus" role="status"></small><button id="leave">Save &amp; return</button></div>
+      <div class="room-only room-invite">
+        <span>Room code <strong id="activeRoomCode"></strong></span>
+        <button type="button" id="copyRoomCode">Copy code</button>
+        <span id="roomCopyStatus" role="status"></span>
+      </div>
+      <p class="room-only" id="roomReport" role="status"></p>
       <div class="practice-only">
         <h2>Practice checklist</h2>
         <ul id="practiceTasks"></ul>
@@ -64,6 +88,34 @@
         <ul id="questTasks"></ul>
         <button id="claimCampQuest" type="button">Claim reward</button>
       </details>
+      <details class="skill-panel" id="tutorial" open hidden>
+        <summary>Getting started</summary>
+        <p id="tutorialNext"></p>
+        <a id="tutorialGarden" data-save-world href="/garden.html">Go to the Garden</a>
+        <a id="tutorialShop" data-save-world href="/shop.html">Shop for a sword</a>
+      </details>
+      <details class="skill-panel">
+        <summary>Skill Tree and Fruits</summary>
+        <p id="skillPoints"></p>
+        <p>Earn points by finding seeds and fruits, taming or defeating wild sloths, and completing camp quests.</p>
+        <div id="skillBranches" class="skill-branches"></div>
+        <div class="fruit-panel conqueror-trial">
+          <h3>Conqueror’s Haki</h3>
+          <p>Complete this trial in each biome to strengthen the burst. Use Shift+H or Conqueror on mobile.</p>
+          <ul id="conquerorTrial"></ul>
+          <button type="button" id="claimConqueror">Complete this biome’s trial</button>
+        </div>
+        <div class="fruit-panel">
+          <label for="fruitSelect">Fruit collection</label>
+          <select id="fruitSelect"></select>
+          <p id="fruitEffect"></p>
+          <button type="button" id="eatFruit">Eat fruit</button>
+          <p id="fruitTradeoff"></p>
+          <label for="fruitSloth">Feed to a sloth</label>
+          <select id="fruitSloth"></select>
+          <button type="button" id="feedFruit">Feed fruit</button>
+        </div>
+      </details>
       <details>
         <summary>Wildlife journal</summary>
         <p id="wildlifeSummary"></p>
@@ -76,6 +128,7 @@
         <div><label for="staminaBar">Stamina</label> <progress id="staminaBar" max="100" value="100"></progress>
           <strong id="campCompass">At camp</strong>
           <strong id="seedCompass"></strong>
+          <strong class="adventure-only" id="treasureCompass"></strong>
           <strong class="adventure-only" id="trailStatus"></strong>
           <strong id="waypointCompass"></strong></div>
         <strong id="timeOfDay">Day</strong>
@@ -83,6 +136,11 @@
         <button id="soundToggle" type="button" aria-pressed="false" aria-label="Mute forest sounds">Sound on</button>
         <button id="crouchToggle" type="button" aria-pressed="false">Crouch</button>
         <button id="lanternToggle" type="button" aria-pressed="true" hidden>Lantern</button>
+        <button id="binocularToggle" class="adventure-only" type="button" aria-pressed="false">Binoculars</button>
+        <button id="hakiUse" class="adventure-only desktop-help" type="button" hidden>Use Haki</button>
+        <button id="conquerorUse" class="adventure-only desktop-help" type="button" hidden>Conqueror</button>
+        <button id="fruitUse" type="button" hidden>Use fruit</button>
+        <button id="fruitAwakened" class="adventure-only" type="button" hidden>Awakened move</button>
         <button id="sprintToggle" type="button" aria-pressed="false">Sprint</button>
         <button id="mapToggle" type="button" aria-pressed="true">Hide Map</button>
         <button id="mapZoom" type="button" aria-pressed="false">Zoom minimap</button>
@@ -92,6 +150,8 @@
       <button type="button" id="fullscreen">Full screen</button>
       <div class="explore-view">
         <canvas id="view" width="640" height="360" tabindex="0" aria-label="First-person forest view"></canvas>
+        <button id="hakiTouch" class="adventure-only touch-haki" type="button" hidden>Haki</button>
+        <button id="conquerorTouch" class="adventure-only touch-haki" type="button" hidden>Conqueror</button>
         <canvas id="minimap" width="144" height="144" aria-label="Minimap. Tap a clear tile to set a waypoint."></canvas>
         <div class="touch-hud">
           <div id="moveStick" class="move-stick" aria-hidden="true"><span></span></div>
@@ -108,22 +168,31 @@
         <button type="button" class="desktop-help" data-key="KeyS" aria-label="Walk backwards">↓</button>
         <button type="button" class="desktop-help" data-key="ArrowRight" aria-label="Turn right">↷</button>
         <button type="button" class="desktop-help" id="jump">Jump</button>
-        <label class="adventure-only" for="tameFood">Taming food</label> <select class="adventure-only" id="tameFood"></select>
+        <div class="adventure-only quick-food">
+          <label for="tameFood">Taming food</label>
+          <div class="quick-food-picker">
+            <button type="button" id="previousFood" aria-label="Previous food">‹</button>
+            <select id="tameFood"></select>
+            <button type="button" id="nextFood" aria-label="Next food">›</button>
+          </div>
+        </div>
         <button class="adventure-only" type="button" id="matchFood">Match Food</button>
         <button class="adventure-only desktop-help" type="button" id="tame">Offer Food</button>
         <button type="button" id="sword" class="desktop-help">Swing Sword</button>
       </div>
       <p id="gameStatus" role="status"></p>
+      <p class="adventure-only" id="bossStatus" role="status"></p>
+      <p class="adventure-only" id="binocularStatus" role="status"></p>
       <p class="adventure-only" id="climbStatus" aria-live="polite"></p>
       </div>
       <div class="adventure-only">
-      <p class="touch-help">Use the left stick to move and drag the forest view to look around. Tap Jump, Attack, or Offer. Select food before offering it to a nearby sloth. Use Crouch to approach skittish sloths.</p>
-      <p class="desktop-help">Use WASD to move, Space to jump, Shift to crouch, and E to sprint. Right-click or press Q to offer food to a nearby wild sloth. Left-click or press F to attack. Rarer sloths require stronger food. Aim at a sloth to see its minimum. Left-click also locks the mouse for looking. Use Escape to release it, or use the arrow keys to look around, up, and down. On the map, the yellow square marks camp.</p>
+      <p class="touch-help">Use the left stick to move. Push it all the way forward to sprint. Drag the forest view to look around. Tap Jump, Attack, or Offer. Use the arrows beside your food to switch it. Offer will pick suitable food if needed.</p>
+      <p class="desktop-help">Use WASD to move, Space to jump, Shift to crouch, and E to sprint. Press B for binoculars and R to use your fruit power or Shift+R for its awakened move. Use [ and ] to switch food, and right-click or press Q to offer it. Press H to activate unlocked Haki. Left-click or press F to attack. Rarer sloths require stronger food. Aim at a sloth to see its minimum. Left-click also locks the mouse for looking. Use Escape to release it, or use the arrow keys to look around, up, and down. On the map, the yellow square marks camp.</p>
       <button id="campReturn" type="button">Return to camp</button>
       <button id="restCamp" type="button">Rest until nightfall or sunrise</button>
       <p><strong id="coins"></strong></p>
       <p><a id="targetFoodLink" data-save-world href="/shop.html" hidden>Find food</a></p>
-      <details><summary>Minimap legend</summary><p>Yellow square: camp. Pink: seeds. Orange: wild spawn. Gold: rare sloth tracks. Blue: waypoint. Teal: blocked shortcut. Tap a clear tile to place a waypoint.</p></details>
+      <details><summary>Minimap legend</summary><p>Yellow square: camp. Pink: seeds. Orange: wild spawn. Gold: rare sloth tracks. Blue: waypoint. Gray: rock formations. Red triangle: biome boss. Gold square: treasure map. Colored dots: mapped fruits. Teal: blocked shortcut. Tap a clear tile to place a waypoint.</p></details>
       <details><summary>Field report</summary><p id="fieldReport"></p></details>
       <h2>Sloth collection <span id="count"></span></h2>
       <ul id="collection"></ul>

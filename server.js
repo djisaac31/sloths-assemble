@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { battleApi } = require('./battle-server');
+const { firstPersonApi } = require('./first-person-server');
 const { resolveLineup } = require('./lineups');
 const { dataDirectory, writeJson } = require('./storage');
 const { leaderboardStore } = require('./leaderboard');
@@ -11,6 +12,9 @@ const biomeGoals = import('./public/biome-goals.mjs');
 const biomeMap = import('./public/biome-map.mjs');
 const gardenData = import('./public/garden-data.mjs');
 const campProgress = import('./public/camp-progress.mjs');
+const skillTree = import('./public/skill-tree.mjs');
+const fruitPowers = import('./public/fruit-powers.mjs');
+const swords = import('./public/swords.mjs');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
@@ -150,6 +154,9 @@ async function handleApi(req, res, pathname) {
     }
     return sendJson(res, 503, { error: 'This server is in guest mode. Accounts, online battles, and rankings require persistent storage.' });
   }
+  if (pathname.startsWith('/api/first-person/')) {
+    return firstPersonApi({ req, res, pathname, session: sessionFromRequest(req), sendJson, readBody, allowedOrigin, readUsers });
+  }
   if (pathname.startsWith('/api/battle/')) {
     return battleApi({ req, res, pathname, session: sessionFromRequest(req), sendJson, readBody, readUsers, allowedOrigin, recordResult: leaderboard.record });
   }
@@ -257,7 +264,7 @@ async function handleApi(req, res, pathname) {
       const world = await readBody(req);
       const gardenRules = await gardenData;
       const { campQuest } = await campProgress;
-      if (!validWorld(world, await worldData, gardenRules, await biomeMap, await biomeGoals)) return sendJson(res, 400, { error: 'Invalid world save.' });
+      if (!validWorld(world, await worldData, gardenRules, await biomeMap, await biomeGoals, await skillTree, await fruitPowers, await swords)) return sendJson(res, 400, { error: 'Invalid world save.' });
       const response = await updateUsers(users => {
         const user = users.find(item => item.id === session.userId);
         if (!user) return [401, { error: 'Log in again to save.' }];
@@ -348,7 +355,7 @@ function validBiomeList(list, count) {
     list.every(level => Number.isInteger(level) && level >= 0 && level < count);
 }
 
-function validWorld(world, catalogue, garden, maps, goals) {
+function validWorld(world, catalogue, garden, maps, goals, skills, powers, blades) {
   const capacity = catalogue.totalWildEncounters + catalogue.fusionRecipes.length;
   return world && typeof world.id === 'string' && /^[a-f0-9-]{36}$/.test(world.id) &&
     typeof world.name === 'string' && world.name.trim().length > 0 && world.name.length <= 32 &&
@@ -381,6 +388,34 @@ function validWorld(world, catalogue, garden, maps, goals) {
         goals.challengeMet(world, level)))) &&
     (world.campRewards === undefined || validBiomeList(world.campRewards, catalogue.levels.length)) &&
     (world.shortcuts === undefined || validBiomeList(world.shortcuts, catalogue.levels.length)) &&
+    (world.treasureMaps === undefined || (validBiomeList(world.treasureMaps, catalogue.levels.length) &&
+      world.treasureMaps.every(level => level <= catalogue.unlockedLevel(world)))) &&
+    (world.bossWins === undefined || (validBiomeList(world.bossWins, catalogue.levels.length) &&
+      world.bossWins.every(level => level <= catalogue.unlockedLevel(world)))) &&
+    (world.swords === undefined || (validBiomeList(world.swords, blades.swords.length) && !world.swords.includes(0))) &&
+    (world.sword === undefined || world.sword === 0 || (Number.isInteger(world.sword) && world.swords?.includes(world.sword))) &&
+    (world.tutorial === undefined || typeof world.tutorial === 'boolean') &&
+    (world.tutorialReward === undefined || (world.tutorialReward === true && world.tutorial && world.tamed.length > 0)) &&
+    (world.fruits === undefined || (validBiomeList(world.fruits, skills.fruits.length) &&
+      world.fruits.every(index => powers.fruitLevel(index) <= catalogue.unlockedLevel(world)))) &&
+    (world.equippedFruit === undefined || (Number.isInteger(world.equippedFruit) &&
+      world.fruits?.includes(world.equippedFruit))) &&
+    (world.eatenFruits === undefined || (validBiomeList(world.eatenFruits, powers.fruits.length) &&
+      world.eatenFruits.every(index => world.fruits?.includes(index)))) &&
+    (world.fruitMastery === undefined || (world.fruitMastery && typeof world.fruitMastery === 'object' &&
+      !Array.isArray(world.fruitMastery) && Object.entries(world.fruitMastery).every(([key, uses]) =>
+        String(Number(key)) === key && world.eatenFruits?.includes(Number(key)) && [1,2,3,4,5,6,7,8].includes(uses)))) &&
+    (world.slothFruits === undefined || (world.slothFruits && typeof world.slothFruits === 'object' &&
+      !Array.isArray(world.slothFruits) && new Set(Object.values(world.slothFruits)).size === Object.keys(world.slothFruits).length &&
+      Object.entries(world.slothFruits).every(([id, index]) => String(Number(id)) === id && world.tamed.includes(Number(id)) &&
+        world.fruits?.includes(index) && !world.eatenFruits?.includes(index) && world.equippedFruit !== index))) &&
+    (world.fruitReadyAt === undefined || (Number.isSafeInteger(world.fruitReadyAt) &&
+      world.fruitReadyAt >= 0 && world.fruitReadyAt <= Date.now() + 30000)) &&
+    (world.conquerorTrials === undefined || (validBiomeList(world.conquerorTrials, catalogue.levels.length) &&
+      world.conquerorTrials.every(level => skills.conquerorTrial(world, level).every(([, complete]) => complete)))) &&
+    (world.conquerorReadyAt === undefined || (Number.isSafeInteger(world.conquerorReadyAt) &&
+      world.conquerorReadyAt >= 0 && world.conquerorReadyAt <= Date.now() + 120000)) &&
+    skills.validSkills(world) &&
     (world.sightings === undefined || (world.sightings && typeof world.sightings === 'object' &&
       !Array.isArray(world.sightings) && Object.entries(world.sightings).every(([key, period]) =>
         /^(0|[1-9][0-9]*)$/.test(key) && Number(key) < catalogue.varieties.length * catalogue.levels.length &&
@@ -399,12 +434,12 @@ function validWorld(world, catalogue, garden, maps, goals) {
       }))) &&
     (world.food === undefined || (Array.isArray(world.food) && [7, 18, 24, catalogue.foods.length].includes(world.food.length) &&
       world.food.every(count => Number.isInteger(count) && count >= 0 && count <= 1000))) &&
-    (world.armourBag === undefined || (Array.isArray(world.armourBag) && world.armourBag.length === 4 &&
+    (world.armourBag === undefined || (Array.isArray(world.armourBag) && [4, catalogue.armour.length].includes(world.armourBag.length) &&
       world.armourBag.every(count => Number.isInteger(count) && count >= 0 && count <= 1000))) &&
     (world.equipped === undefined || (world.equipped && typeof world.equipped === 'object' && !Array.isArray(world.equipped) &&
       Object.entries(world.equipped).every(([id, gear]) => /^(0|[1-9][0-9]*)$/.test(id) &&
         world.tamed.includes(Number(id)) && !world.sold?.includes(Number(id)) &&
-        Number.isInteger(gear) && gear >= 0 && gear < 4))) &&
+        Number.isInteger(gear) && gear >= 0 && gear < catalogue.armour.length))) &&
     (world.meals === undefined || (world.meals && typeof world.meals === 'object' && !Array.isArray(world.meals) &&
       Object.entries(world.meals).every(([id, items]) => /^(0|[1-9][0-9]*)$/.test(id) &&
         world.tamed.includes(Number(id)) && Array.isArray(items) && items.length <= 20 &&

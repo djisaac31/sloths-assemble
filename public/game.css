@@ -145,3 +145,87 @@ select { font: inherit; padding: .45rem; }
   #touchAttack { background: #833d32; }
   #touchOffer { background: #366e47; }
 }
+.move-stick.stick-sprinting { border-color: #ffdd76; }
+.move-stick.stick-sprinting span { background: #d7ad52; }
+
+#binocularStatus:empty { display: none; }
+#viewport:fullscreen #binocularStatus, #viewport.expanded #binocularStatus { color: #eef5dd; }
+
+.skill-panel {
+  margin-block: .8rem;
+  padding: .8rem;
+  border: 1px solid #d5b9e8;
+  border-radius: .8rem;
+  background: #f5eafa;
+}
+.skill-panel summary { cursor: pointer; color: #58277d; font-weight: 850; }
+#skillPoints { margin-bottom: .3rem; font-weight: 800; }
+.skill-branches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .6rem;
+}
+.skill-branches article {
+  --skill-accent: #35614b;
+  padding: .75rem;
+  background: #f0fae4;
+  border-radius: .65rem;
+  border-top: 4px solid var(--skill-accent);
+}
+.skill-branches article:nth-child(2) { --skill-accent: #6a4088; background: #faf2ff; }
+.skill-branches article:nth-child(3) { --skill-accent: #865133; background: #fff1d9; }
+.skill-branches h3 { margin: 0 0 .45rem; color: var(--skill-accent); }
+.skill-node { border-top: 1px solid #3c365027; padding-block: .55rem; }
+.skill-node p { margin: .2rem 0 .45rem; }
+.skill-node button { background: var(--skill-accent); border-color: transparent; }
+.skill-node button:disabled { cursor: default; }
+.fruit-panel { margin-top: .75rem; background: #ffe9cb; border-radius: .65rem; padding: .75rem; }
+.fruit-panel p { margin-bottom: 0; }
+#fruitUse { background: #75398d; border-color: #582563; }
+
+#play .room-only, #play.room-mode .adventure-only, #play.room-mode #seedCompass { display: none; }
+#play.room-mode .room-only { display: block; }
+#roomJoin { margin-top: .65rem; }
+#roomReport { font-weight: 750; color: #355a5d; }
+#startTutorial { background: #355a88; }
+#hakiUse { background: #523887; border-color: #40296f; }
+.quick-food { min-width: 0; max-width: 100%; }
+.quick-food-picker { display: flex; gap: .3rem; align-items: stretch; min-width: 0; }
+.quick-food-picker select { flex: 1 1 0; width: auto; }
+.quick-food-picker button { background: #325976; }
+@media (pointer: coarse), (max-width: 42rem) {
+  .quick-food { flex: 1 0 100%; }
+}
+#play.room-mode .room-invite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .55rem;
+  padding: .65rem;
+  border-radius: .65rem;
+  background: #dceef2;
+}
+#activeRoomCode { font-family: ui-monospace, monospace; letter-spacing: .12em; user-select: all; }
+#bossStatus:empty { display: none; }
+#viewport:fullscreen #bossStatus, #viewport.expanded #bossStatus { color: #ffe2af; }
+.touch-haki { display: none; }
+#hakiUse.haki-active, #hakiTouch.haki-active { background: #7d388e; border-color: #f0c5ff; opacity: 1; }
+@media (pointer: coarse), (max-width: 42rem) {
+  .touch-haki:not([hidden]) {
+    display: block;
+    position: absolute;
+    top: 1.15rem;
+    left: .55rem;
+    min-height: 44px;
+    z-index: 1;
+    color: #fff;
+    background: #4a2d79ed;
+    border-color: #e7ccffd4;
+    border-radius: .75rem;
+    touch-action: manipulation;
+  }
+}
+.conqueror-trial { background: #ffe5af; }
+.conqueror-trial h3 { margin: 0 0 .4rem; }
+#conquerorUse, #conquerorTouch { color: #fff; background: #754618; border-color: #dbb35f; }
+#conquerorTouch { top: 4.2rem; }

@@ -1,11 +1,13 @@
-import { armour, armourPacks, foods, packs, slothStats, slothKind, ownsSloth, fusionRecipes, isWildId, exclusiveSquads } from './world-data.mjs?v=49';
+import { armour, armourPacks, foods, packs, slothStats, slothKind, ownsSloth, fusionRecipes, isWildId, exclusiveSquads } from './world-data.mjs?v=70';
+
+import { swordOrder } from './swords.mjs?v=69';
 
 export function prepareShop(world) {
   world.sold ??= [];
   world.coins ??= world.tamed.length * 8;
   world.food = foods.map((_, index) => world.food?.[index] ?? 0);
   world.meals ??= {};
-  world.armourBag ??= armour.map(() => 0);
+  world.armourBag = armour.map((_, index) => world.armourBag?.[index] ?? 0);
   world.equipped ??= {};
   world.squads = exclusiveSquads(world.squads || []);
   world.fusions ??= {};
@@ -13,6 +15,18 @@ export function prepareShop(world) {
 }
 
 export const bonusChance = .2;
+const inventoryLimit = 1000;
+
+function checkInventorySpace(stock, items, label) {
+  const counts = new Map();
+  for (const item of items) {
+    const count = (counts.get(item) || 0) + 1;
+    if ((stock[item] || 0) + count > inventoryLimit) {
+      throw new Error('Your ' + label + ' bag is full for this item.');
+    }
+    counts.set(item, count);
+  }
+}
 
 export function foodDrop(tiers, random) {
   let roll = Math.floor(random() * 10_000);
@@ -25,6 +39,7 @@ export function foodDrop(tiers, random) {
 }
 
 export function shopOrder(world, order, random = Math.random) {
+  if (order.type === 'buySword' || order.type === 'equipSword') return swordOrder(world, order, random);
   if (order.type === 'fuse') {
     const recipe = fusionRecipes.find(entry => entry.id === order.recipe);
     const parents = order.parents;
@@ -33,6 +48,8 @@ export function shopOrder(world, order, random = Math.random) {
         !parents.every((id, index) => isWildId(id) && ownsSloth(world, id) && slothKind(world, id) === recipe.parents[index])) {
       throw new Error('Choose two eligible parents. Each hybrid can be created once per world.');
     }
+    checkInventorySpace(world.armourBag,
+      parents.filter(id => Object.hasOwn(world.equipped, id)).map(id => world.equipped[id]), 'armour');
     for (const id of parents) {
       if (!Object.hasOwn(world.equipped, id)) continue;
       world.armourBag[world.equipped[id]]++;
@@ -70,16 +87,18 @@ export function shopOrder(world, order, random = Math.random) {
     if (world.coins < price) throw new Error('You need more coins.');
     if (!order.armour) {
       const { rarity, item } = foodDrop(contents, random);
+      checkInventorySpace(world.food, [item], 'food');
       world.coins -= price;
       world.food[item]++;
       return { name, items: [foods[item][0]], rarity, bonus: null };
     }
-    world.coins -= price;
     const stock = world.armourBag;
-    for (const item of contents) stock[item]++;
     const bonusOptions = [...new Set(contents)];
     const bonus = random() < bonusChance ? bonusOptions[Math.floor(random() * bonusOptions.length)] : null;
-    if (bonus !== null) stock[bonus]++;
+    const rewards = bonus === null ? contents : [...contents, bonus];
+    checkInventorySpace(stock, rewards, 'armour');
+    world.coins -= price;
+    for (const item of rewards) stock[item]++;
     return {
       name, items: contents.map(item => armour[item][0]),
       bonus: bonus === null ? null : armour[bonus][0]
@@ -90,7 +109,9 @@ export function shopOrder(world, order, random = Math.random) {
   const stats = slothStats(world, id);
   function removeArmour() {
     if (!Object.hasOwn(world.equipped, id)) return;
-    world.armourBag[world.equipped[id]]++;
+    const previous = world.equipped[id];
+    checkInventorySpace(world.armourBag, [previous], 'armour');
+    world.armourBag[previous]++;
     delete world.equipped[id];
   }
   if (order.type === 'feed') {
@@ -115,8 +136,9 @@ export function shopOrder(world, order, random = Math.random) {
     world.sold.push(id);
     world.squads = world.squads.map(squad => ({ ...squad, members: squad.members.filter(member => member !== id) }))
       .filter(squad => squad.members.length >= 2);
-    world.coins += stats.value;
-    return 'Sold ' + stats.name + ' for ' + stats.value + ' coins.';
+    const payout = Math.min(stats.value, 10000 - world.coins);
+    world.coins += payout;
+    return 'Sold ' + stats.name + ' for ' + payout + ' coins.';
   }
   throw new Error('Choose a shop action.');
 }

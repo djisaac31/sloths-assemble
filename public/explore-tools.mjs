@@ -1,6 +1,6 @@
-export function sprintFrame(stamina, exhausted, wantsSprint, moving, dt) {
+export function sprintFrame(stamina, exhausted, wantsSprint, moving, dt, drain = 28) {
   const sprinting = moving && wantsSprint && !exhausted && stamina > 0;
-  const next = Math.max(0, Math.min(100, stamina + dt * (sprinting ? -28 : 19)));
+  const next = Math.max(0, Math.min(100, stamina + dt * (sprinting ? -drain : 19)));
   return { stamina: next, exhausted: next === 0 || (exhausted && next < 30), sprinting };
 }
 

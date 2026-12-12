@@ -213,3 +213,11 @@
 }
 .color-menu .pack-card button:disabled { cursor: default; opacity: .67; }
 .combine-menu .squad-board #roster { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
+.sword-shelf { background: #e8ebfd; border-color: #b8c5ed; }
+#swordInventory { list-style: none; padding: 0; }
+#swordInventory li { padding: .6rem 0; border-top: 1px solid #fff4; }
+#swordInventory p { margin: .15rem 0 .4rem; }
+.pack-wrapper[data-theme="cavern"] { --light: #b7c8ca; --dark: #44536d; }
+.pack-wrapper[data-theme="dawn"] { --light: #ffc474; --dark: #843c80; }
+.pack-card:has([data-theme="cavern"]) { --card-ink: #3a526c; --card-paper: #e2edf0; --card-line: #b8cbd3; }
+.pack-card:has([data-theme="dawn"]) { --card-ink: #824276; --card-paper: #fae3ed; --card-line: #e8b6cf; }

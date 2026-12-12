@@ -1,5 +1,7 @@
 import { encounterResolved, rarityOrder, varieties } from './world-data.mjs?v=49';
 
+import { updateTreeClimb } from './tree-climbing.mjs?v=62';
+
 export const maxHealth = 100;
 export const camp = { x: 3.5, y: 3.5, angle: 0 };
 const aggressive = new Set([3, 5, 6, 7, 11, 14, 72, 76, 80, 81, 82, 84, 87]);
@@ -22,7 +24,7 @@ export function isSkittish(kind) {
 
 export function leaveTracks(world, sloths, now) {
   for (const sloth of sloths) {
-    if (!canEncounter(world, sloth) || rarityOrder.indexOf(varieties[sloth.kind][2]) < 2) continue;
+    if (!canEncounter(world, sloth) || sloth.elevation > .08 || rarityOrder.indexOf(varieties[sloth.kind][2]) < 2) continue;
     const tracks = sloth.tracks ??= [];
     const last = tracks.at(-1);
     if (!last || (now - last.at >= 280 && Math.hypot(sloth.x - last.x, sloth.y - last.y) >= .35)) {
@@ -46,6 +48,8 @@ export function runWildSloths(world, sloths, now, dt, blocked, visible, crouched
     const chase = aggressive.has(sloth.kind) && distance > 1.1 && distance < 5 && visible(sloth);
     const startled = !crouched && isSkittish(sloth.kind) && distance < 2.7 && visible(sloth);
     const flee = !aggressive.has(sloth.kind) && (startled || now < sloth.fleeUntil);
+    if (updateTreeClimb(sloth, now, dt, blocked, !chase && !flee && !sloth.attackAt &&
+      !sloth.hits && distance > 2.8 && distance < 15)) continue;
     if (distance < .05) continue;
 
     sloth.homeX ??= sloth.x;
@@ -74,9 +78,9 @@ export function runWildSloths(world, sloths, now, dt, blocked, visible, crouched
   }
 }
 
-export function wildAttack(world, sloths, now, visible) {
+export function wildAttack(world, sloths, now, visible, damageScale = 1) {
   for (const sloth of sloths) {
-    if (!canEncounter(world, sloth) || Math.hypot(sloth.x - world.x, sloth.y - world.y) > 1.65 ||
+    if (!canEncounter(world, sloth) || sloth.elevation > .08 || Math.hypot(sloth.x - world.x, sloth.y - world.y) > 1.65 ||
         (!aggressive.has(sloth.kind) && !(defensive.has(sloth.kind) && (sloth.hits || sloth.swordHits))) || !visible(sloth)) {
       sloth.attackAt = 0;
       continue;
@@ -84,7 +88,7 @@ export function wildAttack(world, sloths, now, visible) {
     if (!sloth.attackAt) sloth.attackAt = now + 650;
     if (now < sloth.attackAt) continue;
     sloth.attackAt = now + 1350;
-    const damage = 7 + Math.min(sloth.kind, 9);
+    const damage = Math.max(1, Math.round((7 + Math.min(sloth.kind, 9)) * damageScale));
     world.health = Math.max(0, world.health - damage);
     if (world.health === 0) {
       Object.assign(world, camp, { health: maxHealth });
@@ -103,10 +107,10 @@ export function swordHealth(sloth) {
   return { max, remaining: Math.max(0, max - (sloth.swordHits || 0)) };
 }
 
-export function swordStrike(world, sloth) {
+export function swordStrike(world, sloth, power = 1) {
   if (!canEncounter(world, sloth)) return null;
   const tier = rarityOrder.indexOf(varieties[sloth.kind][2]);
-  sloth.swordHits = (sloth.swordHits || 0) + 1;
+  sloth.swordHits = (sloth.swordHits || 0) + power;
   const { remaining } = swordHealth(sloth);
   if (remaining) return { remaining };
   (world.defeated ??= []).push(sloth.id);

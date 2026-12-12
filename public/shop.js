@@ -1,6 +1,8 @@
 import { foodPower } from './garden-data.mjs?v=51';
-import { api, armour, armourPacks, foods, guestKey, loadWorlds, ownsSloth, packs, slothStats, statsText } from './world-data.mjs?v=49';
-import { bonusChance, prepareShop, shopOrder } from './shop-data.mjs?v=30';
+import { api, armour, armourPacks, foods, guestKey, loadWorlds, ownsSloth, packs, slothStats, statsText } from './world-data.mjs?v=70';
+import { bonusChance, prepareShop, shopOrder } from './shop-data.mjs?v=73';
+
+import { swords, swordPacks, equippedSword } from './swords.mjs?v=69';
 
 const byId = id => document.getElementById(id);
 const make = (tag, text) => {
@@ -14,7 +16,7 @@ let user, worlds = [], busy = false;
 let reward;
 const reveal = byId('packReveal');
 const foodStyles = [['fern', '🍃'], ['sun', '🍯'], ['pasta', '🍝'], ['orchard', '🍐'], ['moon', '🌙']];
-const armourStyles = [['bark', '🛡'], ['silver', '✦'], ['crown', '♛']];
+const armourStyles = [['bark', '🛡'], ['silver', '✦'], ['crown', '♛'], ['cavern', '◆'], ['dawn', '☀']];
 
 function button(text, order, disabled = false) {
   const control = make('button', text);
@@ -73,7 +75,7 @@ function showPacks(container, listings, items, coins, isArmour) {
 
 function showReveal(result, order) {
   reward = result;
-  const [theme, symbol] = (order.armour ? armourStyles : foodStyles)[order.item];
+  const [theme, symbol] = order.type === 'buySword' ? ['silver', '⚔'] : (order.armour ? armourStyles : foodStyles)[order.item];
   const wrapper = byId('revealWrapper');
   wrapper.dataset.theme = theme;
   wrapper.classList.remove('opened');
@@ -101,6 +103,37 @@ byId('openPack').addEventListener('click', () => {
   byId('packRewards').querySelector('button').focus();
 });
 
+function renderSwordPacks(world) {
+  const shelf = byId('swordPacks');
+  shelf.replaceChildren(...swordPacks.map(({ name, price, drops }, item) => {
+    const card = make('article');
+    card.className = 'pack-card';
+    const wrapper = make('div');
+    wrapper.className = 'pack-wrapper';
+    wrapper.dataset.theme = item ? 'crown' : 'silver';
+    wrapper.setAttribute('aria-hidden', 'true');
+    wrapper.append(make('span', '⚔'));
+    const details = make('details');
+    details.append(make('summary','Contents and odds'));
+    const odds = make('ul');
+    odds.className = 'drop-odds';
+    for (const [id, chance] of drops) odds.append(make('li', swords[id].name + ' · ' + chance + '%'));
+    details.append(odds, make('p', 'Duplicate swords refund half the pack price.'));
+    const info = make('div');
+    info.append(make('h3', name), details);
+    card.append(wrapper, info, button('Buy Pack · ' + price + ' coins', { type: 'buySword', item }, world.coins < price));
+    return card;
+  }));
+  byId('swordInventory').replaceChildren(...[0, ...(world.swords || [])].map(item => {
+    const sword = swords[item];
+    const row = make('li');
+    const current = equippedSword(world) === sword;
+    row.append(make('strong', sword.name), make('p', sword.hits + ' damage · ' + sword.reach + ' reach'),
+      button(current ? 'Equipped' : 'Equip', { type: 'equipSword', item }, current));
+    return row;
+  }));
+}
+
 function render() {
   const saved = worlds.find(world => world.id === worldSelect.value);
   if (!saved) return;
@@ -110,6 +143,7 @@ function render() {
   byId('shopCoins').textContent = world.coins + ' coins';
   showPacks(byId('foodPacks'), packs, foods, world.coins, false);
   showPacks(byId('armourPacks'), armourPacks, armour, world.coins, true);
+  renderSwordPacks(world);
 
   const previous = slothSelect.value;
   const owned = world.tamed.filter(id => ownsSloth(world, id));
@@ -159,8 +193,9 @@ async function purchase(order) {
       localStorage.setItem(guestKey, JSON.stringify(latest));
     }
     worlds = latest;
-    byId('shopStatus').textContent = order.type === 'buy' ? 'Saved pack rewards to your inventory.' : result;
-    if (order.type === 'buy') showReveal(result, order);
+    const pack = order.type === 'buy' || order.type === 'buySword';
+    byId('shopStatus').textContent = pack ? 'Saved pack rewards to your inventory.' : result;
+    if (pack) showReveal(result, order);
   } catch (error) {
     byId('shopStatus').textContent = error.message;
   } finally {

@@ -6,8 +6,8 @@
   <title>Battle Shop | Sloths Assemble</title>
   <link rel="stylesheet" href="/game.css">
   <link rel="stylesheet" href="/menu.css?v=63">
-  <link rel="stylesheet" href="/shop.css?v=63">
-  <script type="module" src="/shop.js?v=54"></script>
+  <link rel="stylesheet" href="/shop.css?v=70">
+  <script type="module" src="/shop.js?v=73"></script>
 </head>
 <body class="color-menu shop-menu">
   <main class="shop">
@@ -27,7 +27,7 @@
     <section>
       <div class="menu-banner">
         <h1>Battle Shop</h1>
-        <p>Buy packs and equip armour here. Use <a href="/combine.html">Combine</a> to feed sloths and build squads.</p>
+        <p>Buy packs and equip swords or armour here. Use <a href="/combine.html">Combine</a> to feed sloths and build squads.</p>
       </div>
       <p id="shopStatus" role="status">Loading your saved worlds…</p>
       <p id="noWorlds" hidden><a href="/game.html?tab=start&amp;v=15">Create a world to earn coins and collect sloths.</a></p>
@@ -44,6 +44,10 @@
               <select id="foodStrength"><option value="0">All food packs</option></select>
               <div class="shop-packs" id="foodPacks"></div>
             </div>
+            <div class="shop-shelf sword-shelf">
+              <h2>Sword Packs</h2>
+              <div class="shop-packs" id="swordPacks"></div>
+            </div>
             <div class="shop-shelf armour-shelf">
               <h2>Armour Packs</h2>
               <div class="shop-packs" id="armourPacks"></div>
@@ -54,6 +58,8 @@
             <label for="shopSloth">Choose a sloth</label>
             <select id="shopSloth"></select>
             <p id="battleStats"></p>
+            <h3>Your swords</h3>
+            <ul id="swordInventory"></ul>
             <h3>Pack inventory</h3>
             <ul id="shopInventory"></ul>
             <div class="shop-actions" id="shopActions"></div>

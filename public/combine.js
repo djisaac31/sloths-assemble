@@ -1,5 +1,5 @@
-import { api, foods, fusionRecipes, guestKey, isWildId, loadWorlds, ownsSloth, slothKind, slothStats, statsText, varieties } from './world-data.mjs?v=49';
-import { prepareShop, shopOrder } from './shop-data.mjs?v=36';
+import { api, armour, foods, fusionRecipes, guestKey, isWildId, loadWorlds, ownsSloth, slothKind, slothStats, statsText, varieties } from './world-data.mjs?v=70';
+import { prepareShop, shopOrder } from './shop-data.mjs?v=73';
 
 const byId = id => document.getElementById(id);
 const make = (tag, text) => {
@@ -10,6 +10,7 @@ const make = (tag, text) => {
 const worldSelect = byId('combineWorld');
 const slothSelect = byId('feedSloth');
 const foodSelect = byId('feedFood');
+const armourSelect = byId('fitArmour');
 const picked = new Set();
 let user, worlds = [], busy = false;
 
@@ -30,6 +31,17 @@ function feedControls(world) {
   byId('feedStats').textContent = stats ? statsText(stats) : '';
   byId('foodEffect').textContent = food === null ? '' : '+' + foods[food][1] + ' speed · +' + foods[food][2] + ' strength';
   byId('feedButton').disabled = busy || !stats || food === null || stats.evolution >= 20;
+}
+
+function armourControls(world) {
+  if (!world) return;
+  const sloth = slothSelect.value;
+  const item = armourSelect.value;
+  const equipped = sloth === '' ? undefined : world.equipped?.[Number(sloth)];
+  byId('wornArmour').textContent = sloth === '' ? 'Choose a sloth above.' :
+    'Wearing ' + (armour[equipped]?.[0] ?? 'no armour') + '.';
+  byId('equipArmour').disabled = busy || sloth === '' || item === '' || Number(item) === equipped;
+  byId('removeArmour').disabled = busy || equipped === undefined;
 }
 
 function render() {
@@ -76,7 +88,10 @@ function render() {
   if (!world.squads.length) squads.append(make('li', 'No saved squads in this world.'));
   selectOptions(slothSelect, 'Select an owned sloth', [...names]);
   selectOptions(foodSelect, 'Select food', world.food.flatMap((quantity, id) => quantity ? [[id, foods[id][0] + ' × ' + quantity]] : []));
+  selectOptions(armourSelect, 'Select armour', armour.flatMap(([name, speed, strength], id) =>
+    world.armourBag[id] ? [[id, name + ' · +' + speed + ' speed · +' + strength + ' strength']] : []));
   feedControls(world);
+  armourControls(world);
 }
 
 function renderFusions(world, owned) {
@@ -150,9 +165,22 @@ worldSelect.addEventListener('change', () => {
   picked.clear();
   slothSelect.value = '';
   foodSelect.value = '';
+  armourSelect.value = '';
   render();
 });
-slothSelect.addEventListener('change', () => feedControls(currentWorld()));
+slothSelect.addEventListener('change', () => {
+  feedControls(currentWorld());
+  armourControls(currentWorld());
+});
+armourSelect.addEventListener('change', () => armourControls(currentWorld()));
+byId('equipArmour').addEventListener('click', () => {
+  if (slothSelect.value !== '' && armourSelect.value !== '') {
+    save({ type: 'equip', id: Number(slothSelect.value), item: Number(armourSelect.value) });
+  }
+});
+byId('removeArmour').addEventListener('click', () => {
+  if (slothSelect.value !== '') save({ type: 'remove', id: Number(slothSelect.value) });
+});
 foodSelect.addEventListener('change', () => feedControls(currentWorld()));
 byId('squadForm').addEventListener('submit', event => {
   event.preventDefault();

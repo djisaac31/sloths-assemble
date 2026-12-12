@@ -1,17 +1,25 @@
 import { biomeGoals, challengeMet, foundSeeds, seedBalance } from './biome-goals.mjs?v=47';
-import { buildBiomeMap, findTrailShortcut, nextSeedStep } from './biome-map.mjs?v=56';
+import { buildBiomeMap, findTrailShortcut, nextSeedStep } from './biome-map.mjs?v=66';
 import { campQuest, claimCampQuest, recordSighting, sightings } from './camp-progress.mjs?v=56';
 import { forestArt, shadedSloth } from './forest-art.mjs?v=64.1';
 import { createForestFloor } from './forest-floor.mjs?v=64';
 import { slothPixels } from './sloth-art.mjs?v=41';
 import { api, guestKey, loadWorlds, foods, varieties, levels, slothKind, countDefeats, encounterResolved, ownsSloth, wildIds,
-  slothStats, statsText, unlockedLevel, portalProgress, rollId, rollsPerBiome, spawnOdds, wildHitsToTame } from './world-data.mjs?v=49';
-import { camp, canEncounter, isSkittish, nightOnly, leaveTracks, maxHealth, runWildSloths, swordHealth, swordStrike, temperament, wildAttack } from './explore-combat.mjs?v=62';
+  slothStats, statsText, unlockedLevel, portalProgress, rollId, rollsPerBiome, spawnOdds, wildHitsToTame } from './world-data.mjs?v=70';
+import { camp, canEncounter, isSkittish, nightOnly, leaveTracks, maxHealth, runWildSloths, swordHealth, swordStrike, temperament, wildAttack } from './explore-combat.mjs?v=68';
 import { challengeEffects, challengeInfo, terrainAt, terrainColors } from './biome-challenges.mjs';
-import { foodPower, minimumFoodPower, offerFood, trustNeeded } from './garden-data.mjs?v=35';
-import { campDirection, compassDirection, sprintFrame } from './explore-tools.mjs?v=48';
+import { foodPower, minimumFoodPower, offerFood, trustNeeded } from './garden-data.mjs?v=67';
+import { campDirection, compassDirection, sprintFrame } from './explore-tools.mjs?v=67';
 
 import { createForestAudio } from './forest-audio.mjs?v=61';
+
+import { skillBranches, skillPoints, hasSkill, canUnlock, conquerorTrial } from './skill-tree.mjs?v=72';
+import { fruits, masteryTier, assignFruit } from './fruit-powers.mjs?v=68';
+import { buildDuelMap } from './room-layout.mjs?v=68';
+
+import { equippedSword } from './swords.mjs?v=69';
+
+import { createBoss, tickBoss } from './biome-bosses.mjs?v=70';
 
 const byId = id => document.getElementById(id);
 const canvas = byId('view');
@@ -21,7 +29,9 @@ const screenCenter = height / 2;
 let horizon = screenCenter;
 let pitch = 0, jumpHeight = 0, jumpVelocity = 0;
 const maxPitch = .61;
-const focal = width * .75;
+const standardFocal = width * .75;
+let focal = standardFocal, binoculars = false, sightingTarget;
+const binocularToggle = byId('binocularToggle');
 const nightShade = ctx.createLinearGradient(0, 0, 0, height);
 nightShade.addColorStop(0, '#0b164cbb');
 nightShade.addColorStop(1, '#10162985');
@@ -35,9 +45,11 @@ const keys = new Set();
 const touchKeys = new Map();
 let lookPointer = null, stickPointer = null;
 const moveStick = byId('moveStick');
-let stickX = 0, stickY = 0;
+let stickX = 0, stickY = 0, stickSprinting = false;
 const forestFloor = createForestFloor(width, height);
-let shortcut, practice;
+let shortcut, practice, room, boss;
+let nextRoomSync = 0, roomSyncing = false;
+let fruitEffect = null, hakiUntil = 0, hakiReadyAt = 0, hakiStarted = -Infinity, conquerorUntil = 0;
 let eyeHeight = .52;
 let sampleTime = 0, sampleFrames = 0, rayStep = 2;
 const fpsMeter = byId('fpsMeter');
@@ -46,7 +58,7 @@ const slothSurfaces = new Map();
 let user, worlds = [], active, grid, sloths, target, seedTiles;
 const biomeArt = [];
 const depths = new Float32Array(width);
-let seedRouteKey, seedRoute;
+let seedRouteKey, seedRoute, treasureRoute;
 const maxActiveSpawns = 3;
 let rollTiles = [], wildSpawns = [], nextWildSpawn = Infinity;
 let minimapTerrain, minimapHazards;
@@ -125,7 +137,7 @@ let lastPositionSave = 0;
 let saveRevision = 0;
 
 function persist() {
-  if (practice) return Promise.resolve();
+  if (practice || room) return Promise.resolve();
   const revision = ++saveRevision;
   byId('saveStatus').textContent = 'Saving…';
   const snapshot = JSON.stringify(active);
@@ -148,6 +160,12 @@ function persist() {
 }
 
 function renderMenu() {
+  byId('roomControls').hidden = !user;
+  byId('roomGuest').hidden = Boolean(user);
+  const loadout = byId('roomLoadout');
+  loadout.replaceChildren(new Option('No fruit power', ''), ...worlds.filter(world =>
+    world.eatenFruits?.includes(world.equippedFruit)).map(world =>
+    new Option(world.name + ' · ' + fruits[world.equippedFruit].name, world.id)));
   byId('menu').hidden = false;
   byId('play').hidden = true;
   const continuing = mode === 'continue';
@@ -175,10 +193,13 @@ function renderMenu() {
     row.append(label, button);
     list.append(row);
   }
-  byId('create').querySelector('button').disabled = worlds.length >= limit;
+  for (const button of byId('create').querySelectorAll('button[type=submit], button:not([type])')) {
+    button.disabled = worlds.length >= limit;
+  }
 }
 
 function buildWorld() {
+  boss = !practice && !room && !active.bossWins?.includes(active.level) ? createBoss(active.level) : null;
   waypoint = null;
   mapCrop = null;
   lastFoodTarget = null;
@@ -187,6 +208,16 @@ function buildWorld() {
   wildSpawns = [];
   distanceSinceStep = 0;
   nextSlothSound = performance.now() + 1800;
+  if (room) {
+    shortcut = null;
+    grid = room.mode === 'duel' ? buildDuelMap() : buildBiomeMap(active.seed, 0).grid;
+    sloths = [];
+    seedTiles = [];
+    seedRouteKey = null;
+    forestFloor.load(0, grid.length, true);
+    buildMinimap();
+    return;
+  }
   if (practice) {
     shortcut = null;
     grid = Array.from({ length: 10 }, (_, y) => Array.from({ length: 10 }, (_, x) =>
@@ -344,7 +375,7 @@ const practiceTasks = [
   ['look', 'Look up or down with the arrow keys or by dragging the view'],
   ['jump', 'Jump with Space or the Jump button'],
   ['crouch', 'Crouch with Shift or the Crouch button'],
-  ['sprint', 'Hold E or tap Sprint, then move'],
+  ['sprint', 'Hold E while moving or push the stick all the way forward'],
   ['sword', 'Aim at the training dummy and attack']
 ];
 
@@ -360,8 +391,11 @@ function updatePractice(task) {
 }
 
 function collection() {
-  if (practice) return;
+  if (practice || room) return;
   renderCampQuest();
+  renderTutorial();
+  renderSkillTree();
+  renderConquerorTrial();
   renderWildlife();
   const list = byId('collection');
   list.replaceChildren();
@@ -415,6 +449,243 @@ function renderFieldReport() {
     defeated + ' sword defeats · ' + (coins >= 0 ? '+' : '') + coins + ' coins';
 }
 
+function renderTutorial() {
+  const panel = byId('tutorial');
+  panel.hidden = !active.tutorial;
+  if (!active.tutorial) return;
+  const steps = [
+    [Boolean(active.seedsFound?.[0]?.length), 'Follow the seed compass to the pink starter seed near camp.'],
+    [Boolean(active.garden?.seeded), 'Open the Garden and plant the seed in your pot.'],
+    [Boolean(active.garden?.harvested), 'Wait eight seconds, harvest your berries, and return to the world.'],
+    [Boolean(active.tamed.length), 'Return to camp, aim at Branchuff, and offer it a berry.']
+  ];
+  const next = steps.findIndex(([complete]) => !complete);
+  byId('tutorialNext').textContent = next < 0 ?
+    'Tutorial complete. Explore, spend skill points, or visit the Battle Shop for a sword pack.' :
+    'Step ' + (next + 1) + ' of ' + steps.length + ' · ' + steps[next][1];
+  byId('tutorialGarden').hidden = next !== 1 && next !== 2;
+  byId('tutorialShop').hidden = next !== -1;
+}
+
+function renderConquerorTrial() {
+  const claimed = active.conquerorTrials?.includes(active.level);
+  const trials = conquerorTrial(active, active.level);
+  const list = byId('conquerorTrial');
+  list.replaceChildren(...trials.map(([label, complete]) => {
+    const row = document.createElement('li');
+    row.textContent = (complete ? '✓ ' : '') + label;
+    return row;
+  }));
+  const claim = byId('claimConqueror');
+  claim.textContent = claimed ? 'Trial complete' : 'Complete this biome’s trial';
+  claim.disabled = Boolean(claimed) || !trials.every(([, complete]) => complete);
+}
+
+function conquerorLevel() {
+  return active?.conquerorTrials?.length || 0;
+}
+
+function activateConqueror() {
+  if (!active || room || practice || busy) return;
+  const tier = conquerorLevel();
+  if (!tier) { message('Complete a Conqueror’s Haki trial in the Skill Tree first.'); return; }
+  if (Date.now() < (active.conquerorReadyAt ?? 0)) { message('Conqueror’s Haki is recharging.'); return; }
+  const now = performance.now();
+  hakiStarted = now;
+  conquerorUntil = now + 3300 + tier * 600;
+  hakiUntil = Math.max(hakiUntil, conquerorUntil);
+  hakiReadyAt = Math.max(hakiReadyAt, conquerorUntil);
+  active.conquerorReadyAt = Date.now() + 75000;
+  for (const sloth of sloths) {
+    if (Math.hypot(active.x - sloth.x, active.y - sloth.y) <= 5 + tier) {
+      sloth.conquerorStun = conquerorUntil;
+      sloth.attackAt = 0;
+    }
+  }
+  if (boss?.health && Math.hypot(active.x - boss.x, active.y - boss.y) <= 5 + tier) {
+    boss.attackAt = 0;
+    boss.readyAt = Math.max(boss.readyAt, now + 2300 + tier * 250);
+  }
+  message('Conqueror’s Haki! Nearby sloths are stunned and your blows hit harder.');
+  persist().catch(error => message('Could not save your Haki cooldown. ' + error.message));
+}
+
+byId('claimConqueror').addEventListener('click', () => {
+  if (!active || room || practice || busy || active.conquerorTrials?.includes(active.level) ||
+      !conquerorTrial(active, active.level).every(([, complete]) => complete)) return;
+  (active.conquerorTrials ??= []).push(active.level);
+  saveUpdate('Conqueror’s Haki reached rank ' + conquerorLevel() + '. Press Shift+H or tap Conqueror.');
+});
+for (const id of ['conquerorUse', 'conquerorTouch']) byId(id).addEventListener('click', activateConqueror);
+
+function activateHaki() {
+  if (!active || room || practice || busy || !hasSkill(active, 'canopy-haki')) return;
+  const now = performance.now();
+  if (now < hakiReadyAt) return;
+  const mastered = hasSkill(active, 'haki-mastery');
+  hakiStarted = now;
+  hakiUntil = now + (mastered ? 12000 : 8000);
+  hakiReadyAt = now + (mastered ? 20000 : 26000);
+  const interrupted = boss?.attackAt && Math.hypot(active.x - boss.x, active.y - boss.y) <= 3.2;
+  if (interrupted) {
+    boss.attackAt = 0;
+    boss.readyAt = now + 1900;
+  }
+  message(interrupted ? 'Haki interrupted ' + boss.name + '! Strike while it recovers.' :
+    'Canopy Haki active. Stronger hits, reduced damage, and calmer sloths.');
+}
+byId('hakiUse').addEventListener('click', activateHaki);
+byId('hakiTouch').addEventListener('click', activateHaki);
+
+function renderSkillTree() {
+  const points = skillPoints(active);
+  byId('skillPoints').textContent = points + ' skill ' + (points === 1 ? 'point' : 'points') + ' available';
+  byId('skillBranches').replaceChildren(...skillBranches.map(branch => {
+    const card = document.createElement('article');
+    const heading = document.createElement('h3');
+    heading.textContent = branch.title;
+    card.append(heading);
+    branch.skills.forEach((skill, i) => {
+      const row = document.createElement('div');
+      row.className = 'skill-node';
+      const name = document.createElement('strong');
+      name.textContent = skill.name;
+      const description = document.createElement('p');
+      description.textContent = skill.description;
+      const button = action(hasSkill(active, skill.id) ? 'Unlocked' : 'Unlock · ' + skill.cost + ' points', () => {
+        if (busy || !canUnlock(active, skill, branch.skills[i - 1])) return;
+        (active.skills ??= []).push(skill.id);
+        saveUpdate('Unlocked ' + skill.name + '.');
+      });
+      button.disabled = !canUnlock(active, skill, branch.skills[i - 1]);
+      if (i && !hasSkill(active, branch.skills[i - 1])) button.title = 'Unlock ' + branch.skills[i - 1].name + ' first.';
+      row.append(name, description, button);
+      card.append(row);
+    });
+    return card;
+  }));
+  const fruitSelect = byId('fruitSelect');
+  const selectedFruit = fruitSelect.value;
+  const given = Object.values(active.slothFruits || {});
+  const available = (active.fruits || []).filter(index => !given.includes(index));
+  fruitSelect.replaceChildren(...available.map(index => new Option(fruits[index].name + ' · ' + fruits[index].rarity, index)));
+  fruitSelect.disabled = !available.length;
+  if (!available.length) fruitSelect.add(new Option('No fruit available', ''));
+  else if (available.includes(Number(selectedFruit)) && selectedFruit !== '') fruitSelect.value = selectedFruit;
+  else if (available.includes(active.equippedFruit)) fruitSelect.value = active.equippedFruit;
+  renderFruitChoice();
+}
+
+function selectedFruitIndex() {
+  const value = byId('fruitSelect').value;
+  return value === '' ? -1 : Number(value);
+}
+
+function renderFruitChoice() {
+  const index = selectedFruitIndex(), fruit = fruits[index];
+  const eaten = active.eatenFruits?.includes(index);
+  const uses = active.fruitMastery?.[index] || 0;
+  const tier = masteryTier(uses);
+  byId('fruitEffect').textContent = fruit ?
+    fruit.description + ' · ' + (eaten ? 'Mastery ' + uses + '/8' : 'Eat to learn the power') +
+      ' · ' + (tier >= 1 ? fruit.awakened + ': ' + fruit.upgrade : 'Awakened ability unlocks at 3 uses') :
+    'Find the gold treasure map on the trail to reveal fruit locations. Rare fruits are deeper in the biome.';
+  const eat = byId('eatFruit');
+  eat.textContent = eaten ? 'Equip power' : 'Eat fruit';
+  eat.disabled = !fruit || (eaten && active.equippedFruit === index);
+  const recipient = byId('fruitSloth');
+  const selected = recipient.value;
+  recipient.replaceChildren(new Option('Choose a sloth', ''), ...active.tamed
+    .filter(id => ownsSloth(active, id) && active.slothFruits?.[id] === undefined)
+    .map(id => new Option(slothStats(active, id).name + ' #' + (id + 1), id)));
+  if ([...recipient.options].some(option => option.value === selected)) recipient.value = selected;
+  recipient.disabled = !fruit || eaten;
+  byId('feedFruit').disabled = !fruit || eaten || recipient.value === '';
+  byId('fruitTradeoff').textContent = fruit && !eaten ? 'Sloth effect · ' +
+    (fruit.speed > 0 ? '+' : '') + fruit.speed + ' speed · ' +
+    (fruit.strength > 0 ? '+' : '') + fruit.strength + ' strength' : '';
+}
+
+function fruitLocations() {
+  if (practice || room || !active) return [];
+  const level = active.level;
+  const glade = 25 + level * 6 + (active.seed >>> (level * 3)) % 7;
+  const sites = [{ index: level, x: 11.5 + level * 3, y: 3.5 },
+    { index: level + 4, x: glade + .5, y: 3.5 }];
+  return sites.filter(spot => !active.fruits?.includes(spot.index) &&
+    (spot.index < 4 || active.treasureMaps?.includes(level)) &&
+    (spot.index !== 7 || foundSeeds(active, level) >= 3));
+}
+
+function treasureMapLocation() {
+  if (practice || room || !active || active.treasureMaps?.includes(active.level)) return null;
+  return { x: 7.5 + active.level * 2, y: 3.5 };
+}
+
+function collectTreasureMap() {
+  const spot = treasureMapLocation();
+  if (!spot || Math.hypot(active.x - spot.x, active.y - spot.y) >= .65) return;
+  (active.treasureMaps ??= []).push(active.level);
+  seedRouteKey = null;
+  saveUpdate('Found a treasure map for ' + levels[active.level][0] + '. Follow the fruit compass and colored minimap markers.');
+}
+
+function collectFruit() {
+  const spot = fruitLocations().find(site => Math.hypot(active.x - site.x, active.y - site.y) < .65);
+  if (!spot) return;
+  (active.fruits ??= []).push(spot.index);
+  saveUpdate('Found ' + fruits[spot.index].name + '! Eat it or feed it to a sloth in Skill Tree and Fruits.');
+}
+
+function usingFruit(effect, now) {
+  return fruitEffect?.effect === effect && now < fruitEffect.until;
+}
+
+function useFruit(awakened = false) {
+  if (room) {
+    if (room.mode === 'duel' && room.peer && !room.result && room.player.fruit !== null && Date.now() >= room.player.powerAt) room.power = true;
+    return;
+  }
+  if (!active || practice || busy || active.equippedFruit === undefined ||
+      Date.now() < (active.fruitReadyAt ?? 0)) return;
+  const index = active.equippedFruit;
+  const fruit = fruits[index];
+  if (!active.eatenFruits?.includes(index)) { message('Eat the fruit in Skill Tree and Fruits first.'); return; }
+  const uses = active.fruitMastery?.[index] || 0;
+  const tier = masteryTier(uses);
+  if (awakened && tier < 1) { message('Use this fruit power 3 times to awaken its second ability.'); return; }
+  if (fruit.effect === 'gale' || fruit.effect === 'dawn') resetSprint();
+  if (fruit.effect === 'heal') {
+    if (active.health >= maxHealth) { message('Your health is already full.'); return; }
+    active.health = Math.min(maxHealth, active.health + (awakened ? 65 : 40));
+    renderHealth();
+  }
+  fruitEffect = { effect: fruit.effect, awakened, until: performance.now() + fruit.duration + (awakened && fruit.duration ? 3500 : 0) };
+  (active.fruitMastery ??= {})[index] = Math.min(8, uses + 1);
+  active.fruitReadyAt = Date.now() + (tier === 2 ? 18000 : 25000);
+  saveUpdate((awakened ? fruit.awakened + '! ' + fruit.upgrade : fruit.name + '! ' + fruit.description) +
+    (uses === 2 ? ' Awakened ability unlocked.' : uses === 7 ? ' Mastered! Future cooldowns are shorter.' : ''));
+}
+
+byId('fruitUse').addEventListener('click', () => useFruit());
+byId('fruitAwakened').addEventListener('click', () => useFruit(true));
+byId('fruitSelect').addEventListener('change', renderFruitChoice);
+byId('fruitSloth').addEventListener('change', renderFruitChoice);
+byId('eatFruit').addEventListener('click', () => {
+  if (!active || busy) return;
+  const index = selectedFruitIndex();
+  if (active.eatenFruits?.includes(index)) active.equippedFruit = index;
+  else if (!assignFruit(active, index)) return;
+  saveUpdate('Equipped ' + fruits[index].name + ' power.');
+});
+byId('feedFruit').addEventListener('click', () => {
+  const value = byId('fruitSloth').value, index = selectedFruitIndex();
+  if (!active || busy || value === '' || !ownsSloth(active, Number(value))) return;
+  const id = Number(value);
+  if (!confirm('Give ' + fruits[index].name + ' to ' + slothStats(active, id).name + '? This consumes the fruit.')) return;
+  if (assignFruit(active, index, id)) saveUpdate(slothStats(active, id).name + ' gained ' + fruits[index].name + '.');
+});
+
 function saveUpdate(text) {
   wildSpawns = wildSpawns.filter(sloth => !encounterResolved(active, sloth.id));
   collection();
@@ -425,8 +696,13 @@ function saveUpdate(text) {
 
 function enter(world) {
   active = world;
+  fruitEffect = null;
+  hakiUntil = hakiReadyAt = 0;
+  hakiStarted = -Infinity;
+  conquerorUntil = 0;
   byId('play').classList.toggle('practice-mode', Boolean(practice));
-  byId('leave').textContent = practice ? 'Leave practice' : 'Save & return';
+  byId('play').classList.toggle('room-mode', Boolean(room));
+  byId('leave').textContent = room ? 'Leave room' : practice ? 'Leave practice' : 'Save & return';
   active.level ??= 0;
   active.health ??= maxHealth;
   active.rolls ??= levels.map(() => 0);
@@ -434,11 +710,13 @@ function enter(world) {
   active.coins ??= active.tamed.length * 8;
   outingStart = fieldCounts(active);
   lastPositionSave = performance.now();
-  byId('saveStatus').textContent = practice ? 'Training only' : 'Saved';
+  byId('saveStatus').textContent = room ? 'Room ' + room.code : practice ? 'Training only' : 'Saved';
   renderFieldReport();
   const worldQuery = practice ? '' : '?world=' + encodeURIComponent(active.id);
   byId('shopLink').href = '/shop.html' + worldQuery;
   byId('gardenLink').href = '/garden.html' + worldQuery;
+  byId('tutorialGarden').href = '/garden.html' + worldQuery;
+  byId('tutorialShop').href = '/shop.html' + worldQuery;
   renderFood();
   selected = null;
   hurtUntil = 0;
@@ -459,7 +737,7 @@ function enter(world) {
   byId('worldName').textContent = world.name;
   byId('menu').hidden = true;
   byId('play').hidden = false;
-  message(practice ? 'Use the checklist to try the controls.' : world.rules >= 7 && !world.seedsFound?.some(sites => sites.length)
+  message(room ? 'Room code ' + room.code + ' · Share it with your friend.' : practice ? 'Use the checklist to try the controls.' : world.rules >= 7 && !world.seedsFound?.some(sites => sites.length)
     ? 'There is a starter seed near camp. Follow the seed compass, then plant it in the Garden.'
     : '');
   collection();
@@ -492,7 +770,7 @@ function buildMinimap() {
   const scale = map.width / grid.length;
   minimapHazards = [];
   grid.forEach((row, y) => row.forEach((tile, x) => {
-    terrain.fillStyle = tile ? '#263c35' : '#91b77b';
+    terrain.fillStyle = tile === 3 ? '#777b83' : tile ? '#263c35' : '#91b77b';
     const left = Math.round(x * scale), top = Math.round(y * scale);
     const width = Math.round((x + 1) * scale) - left;
     const height = Math.round((y + 1) * scale) - top;
@@ -507,6 +785,46 @@ function renderExploreTools(now) {
   byId('staminaBar').value = Math.round(stamina);
   byId('campCompass').textContent = campDirection(active, camp);
   byId('timeOfDay').textContent = active.night ? 'Night' : 'Day';
+  const hakiTime = now < hakiUntil ? Math.ceil((hakiUntil - now) / 1000) :
+    now < hakiReadyAt ? Math.ceil((hakiReadyAt - now) / 1000) : 0;
+  for (const id of ['hakiUse', 'hakiTouch']) {
+    const haki = byId(id);
+    haki.hidden = Boolean(room || practice || !hasSkill(active, 'canopy-haki'));
+    haki.disabled = now < hakiReadyAt;
+    haki.classList.toggle('haki-active', now < hakiUntil);
+    const hakiLabel = now < hakiUntil ? 'Haki active · ' + hakiTime + 's' :
+      hakiTime ? 'Haki · ' + hakiTime + 's' : id === 'hakiTouch' ? 'Haki' : 'Use Haki';
+    if (haki.textContent !== hakiLabel) haki.textContent = hakiLabel;
+  }
+  const conquerorWait = Math.max(0, Math.ceil(((active.conquerorReadyAt || 0) - Date.now()) / 1000));
+  for (const id of ['conquerorUse', 'conquerorTouch']) {
+    const control = byId(id);
+    control.hidden = Boolean(room || practice || !conquerorLevel());
+    control.disabled = conquerorWait > 0;
+    const label = conquerorWait ? 'Conqueror · ' + conquerorWait + 's' : 'Conqueror';
+    if (control.textContent !== label) control.textContent = label;
+  }
+  const bossStatus = byId('bossStatus');
+  const bossDistance = boss ? Math.hypot(boss.x - active.x, boss.y - active.y) : Infinity;
+  const bossText = boss && boss.health ? bossDistance < 9 ?
+    boss.name + ' · ' + boss.health + '/' + boss.maxHealth + ' HP' +
+      (boss.attackAt ? ' · Attack incoming! Back away.' : boss.health <= boss.maxHealth / 2 ? ' · Enraged' : '') :
+    'Boss trail · ' + boss.name + ' is ' + compassDirection(active, boss) + '.' :
+    active.bossWins?.includes(active.level) ? 'Biome boss defeated.' : '';
+  if (bossStatus.textContent !== bossText) bossStatus.textContent = bossText;
+  const fruit = room ? (room.mode === 'duel' ? fruits[room.player.fruit] : null) :
+    active.eatenFruits?.includes(active.equippedFruit) ? fruits[active.equippedFruit] : null;
+  const mastery = masteryTier(active.fruitMastery?.[active.equippedFruit]);
+  const awaken = byId('fruitAwakened');
+  awaken.hidden = !fruit || mastery < 1 || Boolean(practice || room);
+  awaken.disabled = Date.now() < (active.fruitReadyAt ?? 0);
+  if (fruit && awaken.textContent !== fruit.awakened) awaken.textContent = fruit.awakened;
+  const wait = Math.max(0, Math.ceil(((room?.player.powerAt || active.fruitReadyAt || 0) - Date.now()) / 1000));
+  const use = byId('fruitUse');
+  use.hidden = !fruit || Boolean(practice);
+  use.disabled = wait > 0;
+  const powerLabel = fruit ? (wait ? fruit.name + ' · ' + wait + 's' : 'Use ' + fruit.name) : '';
+  if (use.textContent !== powerLabel) use.textContent = powerLabel;
   byId('lanternToggle').hidden = !active.night;
   byId('campReturn').disabled = Math.hypot(active.x - camp.x, active.y - camp.y) <= 1;
   byId('mapZoom').hidden = map.hidden;
@@ -520,7 +838,7 @@ function renderExploreTools(now) {
     'Shortcut open in this biome.';
   byId('clearTrail').hidden = !closedShortcut;
   if (closedShortcut) byId('clearTrail').disabled = Math.hypot(active.x - shortcut.approach.x, active.y - shortcut.approach.y) > 1;
-  if (target && !practice && target.kind !== lastFoodTarget) {
+  if (target && !target.boss && !practice && target.kind !== lastFoodTarget) {
     lastFoodTarget = target.kind;
     const link = byId('targetFoodLink');
     link.href = '/shop.html?world=' + encodeURIComponent(active.id) + '&trust=' + minimumFoodPower(target.kind);
@@ -529,15 +847,29 @@ function renderExploreTools(now) {
   }
   const x = Math.floor(active.x), y = Math.floor(active.y);
   const found = active.seedsFound?.[active.level] || [];
-  const key = x + ',' + y + ':' + found.length;
+  const hasMap = active.treasureMaps?.includes(active.level);
+  const goldMap = treasureMapLocation();
+  const fruitSites = fruitLocations();
+  const key = x + ',' + y + ':' + found.length + ':' + (hasMap ? fruitSites.length : 'map');
   if (key !== seedRouteKey) {
     seedRouteKey = key;
     seedRoute = nextSeedStep(grid, x, y, seedTiles, found);
+    const treasureSites = goldMap ? [goldMap] : hasMap ? fruitSites : [];
+    treasureRoute = treasureSites.length ? nextSeedStep(grid, x, y,
+      treasureSites.map(site => [Math.floor(site.x), Math.floor(site.y)]), []) : null;
   }
   byId('seedCompass').textContent = practice ? '' : seedRoute
     ? 'Seed ' + compassDirection(active, { x: seedRoute.step.x + .5, y: seedRoute.step.y + .5 }) +
       ' · ' + seedRoute.distance + ' tiles by trail'
     : 'All seeds found here';
+  const trail = byId('treasureCompass');
+  const treasureText = treasureRoute ?
+    (goldMap ? 'Treasure map ' : 'Fruit ') +
+      compassDirection(active, { x: treasureRoute.step.x + .5, y: treasureRoute.step.y + .5 }) +
+      ' · ' + treasureRoute.distance + ' tiles by trail' :
+    hasMap && active.level === 3 && foundSeeds(active, 3) < 3 && !active.fruits?.includes(7)
+      ? 'Summit map clue: find 3 Summit seeds to reveal the mythic fruit.' : '';
+  if (trail.textContent !== treasureText) trail.textContent = treasureText;
   if (!mapCtx || map.hidden) return;
   const scale = map.width / grid.length;
   mapCtx.clearRect(0, 0, map.width, map.height);
@@ -560,6 +892,22 @@ function renderExploreTools(now) {
   seedTiles.forEach(([x, y], index) => {
     if (!active.seedsFound?.[active.level]?.includes(index)) mapCtx.fillRect((x + .2) * scale, (y + .2) * scale, Math.max(2, scale * .6), Math.max(2, scale * .6));
   });
+  if (goldMap) {
+    mapCtx.fillStyle = '#ffc65c';
+    mapCtx.fillRect(goldMap.x * scale - 2, goldMap.y * scale - 2, 4, 4);
+  }
+  if (hasMap) for (const fruitSpot of fruitSites) {
+    mapCtx.fillStyle = fruits[fruitSpot.index].color;
+    mapCtx.fillRect(fruitSpot.x * scale - 2, fruitSpot.y * scale - 2, 4, 4);
+  }
+  if (boss?.health) {
+    mapCtx.fillStyle = '#ec5370';
+    mapCtx.beginPath();
+    mapCtx.moveTo(boss.x * scale, boss.y * scale - 3);
+    mapCtx.lineTo(boss.x * scale + 3, boss.y * scale + 2);
+    mapCtx.lineTo(boss.x * scale - 3, boss.y * scale + 2);
+    mapCtx.fill();
+  }
   mapCtx.fillStyle = '#ff8b38';
   for (const sloth of wildSpawns) {
     if (canEncounter(active, sloth)) mapCtx.fillRect(sloth.x * scale - 2, sloth.y * scale - 2, 4, 4);
@@ -581,6 +929,10 @@ function renderExploreTools(now) {
     mapCtx.beginPath();
     mapCtx.arc(waypoint.x * scale, waypoint.y * scale, 3 / mapCrop.zoom, 0, Math.PI * 2);
     mapCtx.fill();
+  }
+  if (room?.peer && !room.peer.hiddenOnMap) {
+    mapCtx.fillStyle = '#39dfe6';
+    mapCtx.fillRect(room.peer.x * scale - 2, room.peer.y * scale - 2, 4, 4);
   }
   mapCtx.fillStyle = '#ffe690';
   mapCtx.fillRect((camp.x - .4) * scale, (camp.y - .4) * scale, .8 * scale, .8 * scale);
@@ -654,9 +1006,14 @@ function ray(dx, dy) {
 function drawSloth(sprite, depths, now) {
   const scale = focal / sprite.distance;
   const stride = sprite.sloth.running ? Math.sin(now / 60) * Math.min(7, scale * .028) : 0;
-  const key = sprite.sloth.dummy ? 'dummy' : sprite.sloth.kind;
+  const key = sprite.sloth.boss ? sprite.sloth.name : sprite.sloth.peer ? 'peer' : sprite.sloth.dummy ? 'dummy' : sprite.sloth.kind;
   if (!slothSurfaces.has(key)) {
-    const pixels = sprite.sloth.dummy ?
+    const pixels = sprite.sloth.boss ?
+      [[2, 6, 12, 9, '#575154'], [4, 3, 8, 8, '#78646c'], [2, 1, 3, 5, sprite.sloth.color],
+        [11, 1, 3, 5, sprite.sloth.color], [5, 6, 2, 2, '#fff0d6'], [9, 6, 2, 2, '#fff0d6'],
+        [6, 9, 4, 2, '#372b36'], [1, 11, 4, 4, '#433b43'], [11, 11, 4, 4, '#433b43']] : sprite.sloth.peer ?
+      [[5, 1, 6, 5, '#edc8a0'], [4, 6, 8, 6, '#2da7ae'], [2, 6, 2, 6, '#4dd2d0'],
+        [12, 6, 2, 6, '#4dd2d0'], [5, 12, 3, 4, '#243866'], [9, 12, 3, 4, '#243866']] : sprite.sloth.dummy ?
       [[7, 4, 3, 12, '#7b502f'], [3, 1, 11, 10, '#bc8750'], [5, 3, 7, 6, '#fff3d4'],
         [7, 4, 3, 4, '#a73b35']] : slothPixels[sprite.sloth.kind];
     slothSurfaces.set(key, shadedSloth(pixels));
@@ -824,7 +1181,9 @@ function draw(now) {
     const bottom = horizon + scale * eyeHeight;
     const variation = ((hit.x * 17 + hit.y * 11) & 7) / 7;
     const treeHeight = 1.65 + variation * .72;
-    const wallHeight = isTree ? treeHeight : 1;
+    const mineralRidge = hit.material === 3;
+    const wallHeight = isTree ? treeHeight : mineralRidge ?
+      2.4 + active.level * .78 + variation * 1.5 + Math.sin(hit.u * Math.PI) * .58 : 1;
     const top = bottom - scale * wallHeight;
     const wall = isTree ? art.bark : art.stone;
     const crown = top - scale * (.12 + hit.curve * .48);
@@ -852,7 +1211,7 @@ function draw(now) {
       ctx.fillRect(screen + (i % 2 ? mark : -mark), horizon + focal / distance * eyeHeight, mark, Math.max(2, mark / 2));
     }
   }
-  target = null;
+  target = sightingTarget = null;
   let visibleClimber = null;
   const sprites = [];
   for (const sloth of sloths) {
@@ -862,18 +1221,49 @@ function draw(now) {
     if (distance < .16) continue;
     sprites.push({ sloth, distance, screen: width / 2 + (dy * c - dx * s) * focal / distance });
   }
+  if (boss?.health) {
+    const dx = boss.x - active.x, dy = boss.y - active.y;
+    const distance = dx * c + dy * s;
+    if (distance > .2 && distance < 24) sprites.push({ sloth: boss, distance,
+      screen: width / 2 + (dy * c - dx * s) * focal / distance });
+  }
+  if (room?.peer) {
+    const dx = room.peer.x - active.x, dy = room.peer.y - active.y;
+    const distance = dx * c + dy * s;
+    if (distance > .2) sprites.push({ sloth: { peer: true }, distance,
+      screen: width / 2 + (dy * c - dx * s) * focal / distance });
+  }
   sprites.sort((a, b) => b.distance - a.distance);
   for (const sprite of sprites) {
     drawSloth(sprite, depths, now);
+    if (sprite.sloth.peer) continue;
+    if (sprite.sloth.boss && sprite.sloth.attackAt) {
+      const col = Math.round(sprite.screen);
+      if (col >= 0 && col < width && sprite.distance < depths[col]) {
+        ctx.fillStyle = '#ff9c6d';
+        ctx.font = 'bold 22px system-ui';
+        ctx.textAlign = 'center';
+        ctx.fillText('!', sprite.screen, horizon + (eyeHeight - .8) * focal / sprite.distance);
+      }
+    }
     const mid = Math.round(sprite.screen);
     if (sprite.sloth.elevation > .15 && sprite.distance < 10 && mid >= 0 && mid < width &&
         sprite.distance < depths[mid]) visibleClimber = sprite.sloth;
-    const projectedHead = horizon + focal / sprite.distance * (eyeHeight - .75);
-    const projectedFeet = horizon + focal / sprite.distance * eyeHeight;
-    if (!(sprite.sloth.elevation > .08) && screenCenter >= projectedHead && screenCenter <= projectedFeet &&
-        sprite.distance <= 2.5 && sprite.distance < depths[width / 2] &&
-        Math.abs(sprite.screen - width / 2) < focal * .31 / sprite.distance) target = sprite.sloth;
+    const scale = focal / sprite.distance;
+    const elevation = sprite.sloth.elevation || 0;
+    const projectedHead = horizon + scale * (eyeHeight - .75 - elevation);
+    const projectedFeet = horizon + scale * (eyeHeight - elevation);
+    if (screenCenter < projectedHead || screenCenter > projectedFeet ||
+        sprite.distance >= depths[width / 2] || Math.abs(sprite.screen - width / 2) >= scale * .31) continue;
+    const range = Math.hypot(sprite.sloth.x - active.x, sprite.sloth.y - active.y);
+    if (range <= 2.9 && elevation <= .08) target = sprite.sloth;
+    if (binoculars && range <= 15 && !sprite.sloth.boss) sightingTarget = sprite.sloth;
   }
+  const binocularStatus = byId('binocularStatus');
+  const observedLabel = sightingTarget ?
+    varieties[sightingTarget.kind][0] + ' · ' +
+      Math.round(Math.hypot(sightingTarget.x - active.x, sightingTarget.y - active.y)) + ' blocks away' : '';
+  if (binocularStatus.textContent !== observedLabel) binocularStatus.textContent = observedLabel;
   const climbHint = visibleClimber
     ? varieties[visibleClimber.kind][0] + (visibleClimber.climb?.phase === 'rest' ? ' is resting in a tree.' : ' is climbing a tree.')
     : '';
@@ -890,6 +1280,40 @@ function draw(now) {
     ctx.fillStyle = '#f196ff';
     ctx.fillRect(screen - mark / 2, Math.min(height - 8, horizon + focal / distance * (eyeHeight - .28)), mark, mark);
   });
+  const scroll = treasureMapLocation();
+  if (scroll) {
+    const dx = scroll.x - active.x, dy = scroll.y - active.y;
+    const distance = dx * c + dy * s;
+    if (distance > .25 && distance < 16) {
+      const col = Math.round(width / 2 + (dy * c - dx * s) * focal / distance);
+      if (col >= 0 && col < width && distance < depths[col]) {
+        const size = Math.max(4, Math.min(20, focal / distance * .055));
+        const y = horizon + focal / distance * (eyeHeight - .22) + Math.sin(now / 260) * 2;
+        ctx.fillStyle = '#ffd36e';
+        ctx.fillRect(col - size / 2, y - size / 2, size, size);
+        ctx.fillStyle = '#976133';
+        ctx.fillRect(col - size * .29, y - size * .16, size * .58, Math.max(1, size * .13));
+        ctx.fillRect(col - size * .29, y + size * .12, size * .43, Math.max(1, size * .13));
+      }
+    }
+  }
+  for (const fruitSpot of fruitLocations()) {
+    const dx = fruitSpot.x - active.x, dy = fruitSpot.y - active.y;
+    const distance = dx * c + dy * s;
+    if (distance > .25 && distance < 18) {
+      const screen = Math.round(width / 2 + (dy * c - dx * s) * focal / distance);
+      if (screen >= 0 && screen < width && distance < depths[screen]) {
+        const radius = Math.max(3, Math.min(20, focal / distance * .065));
+        const y = horizon + focal / distance * (eyeHeight - .22) + Math.sin(now / 240) * 2;
+        ctx.fillStyle = fruits[fruitSpot.index].color;
+        ctx.beginPath();
+        ctx.arc(screen, y, radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff9dfaa';
+        ctx.fillRect(screen - radius * .4, y - radius * .45, radius * .48, radius * .22);
+      }
+    }
+  }
   if (active.night) {
     ctx.fillStyle = nightShade;
     ctx.fillRect(0, 0, width, height);
@@ -905,7 +1329,7 @@ function draw(now) {
   ctx.rotate(-.53 - swing * .8);
   const steel = ctx.createLinearGradient(-7, 0, 7, 0);
   steel.addColorStop(0, '#506a82');
-  steel.addColorStop(.46, '#eaffff');
+  steel.addColorStop(.46, now < hakiUntil ? '#f2a7ff' : equippedSword(active).color);
   steel.addColorStop(.53, '#a4bfce');
   steel.addColorStop(1, '#385263');
   ctx.fillStyle = steel;
@@ -926,9 +1350,32 @@ function draw(now) {
   ctx.fillStyle = '#ad8257';
   for (let y = -15; y < 5; y += 5) ctx.fillRect(-4, y, 8, 2);
   ctx.restore();
-  ctx.fillStyle = target ? '#ffdc69' : '#fff';
+  if (now < hakiUntil) drawHakiAura(now);
+  ctx.fillStyle = target || sightingTarget ? '#ffdc69' : '#fff';
   ctx.fillRect(width / 2 - 7, screenCenter - 1, 14, 2);
   ctx.fillRect(width / 2 - 1, screenCenter - 7, 2, 14);
+  if (binoculars) {
+    ctx.fillStyle = '#08191ebd';
+    ctx.beginPath();
+    ctx.rect(0, 0, width, height);
+    ctx.ellipse(width / 2, screenCenter, width * .41, height * .44, 0, 0, Math.PI * 2);
+    ctx.fill('evenodd');
+    if (sightingTarget) {
+      ctx.font = 'bold 15px system-ui';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fff4dc';
+      ctx.fillText(varieties[sightingTarget.kind][0] + ' · Wildlife journal', width / 2, height - 31);
+    }
+  }
+  if (target?.boss) {
+    ctx.fillStyle = '#172839dc';
+    ctx.fillRect(width / 2 - 135, 14, 270, 37);
+    ctx.fillStyle = target.attackAt ? '#ffb17a' : '#fff4dc';
+    ctx.font = 'bold 16px system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillText(target.name + ' · ' + target.health + '/' + target.maxHealth + ' HP', width / 2, 38);
+    return;
+  }
   if (target) {
     ctx.font = 'bold 15px system-ui';
     ctx.textAlign = 'center';
@@ -945,6 +1392,37 @@ function draw(now) {
     const health = swordHealth(target);
     ctx.fillText('Sword HP ' + health.remaining + '/' + health.max, width / 2, 66);
   }
+}
+
+function drawHakiAura(now) {
+  const elapsed = now - hakiStarted;
+  ctx.save();
+  const glow = ctx.createRadialGradient(width / 2, height / 2, height * .38, width / 2, height / 2, width * .59);
+  glow.addColorStop(0, '#491c8000');
+  glow.addColorStop(1, now < conquerorUntil ? '#bf6322bd' : '#701cb69c');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, width, height);
+  if (elapsed < 640) {
+    const phase = elapsed / 640;
+    ctx.globalAlpha = (1 - phase) * .85;
+    ctx.strokeStyle = now < conquerorUntil ? '#fff1aa' : '#f4c2ff';
+    ctx.lineWidth = 3 + 6 * (1 - phase);
+    ctx.beginPath();
+    ctx.ellipse(width / 2, height / 2, 35 + phase * width * .63, 24 + phase * height * .68, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = now < conquerorUntil ? '#ffb651' : '#bb79ff';
+    for (let i = 0; i < 9; i++) {
+      const angle = i * Math.PI * 2 / 9;
+      const x = Math.cos(angle), y = Math.sin(angle);
+      const reach = 33 + phase * 260;
+      ctx.beginPath();
+      ctx.moveTo(width / 2 + x * reach, height / 2 + y * reach * .68);
+      ctx.lineTo(width / 2 + x * (reach + 20) - y * 8, height / 2 + y * (reach + 20) * .68 + x * 8);
+      ctx.lineTo(width / 2 + x * (reach + 43), height / 2 + y * (reach + 43) * .68);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
 }
 
 function isCrouching() {
@@ -973,15 +1451,19 @@ function tick(now) {
   const forward = Math.max(-1, Math.min(1, axis('KeyW', 'KeyS') - stickY));
   const strafe = Math.max(-1, Math.min(1, axis('KeyD', 'KeyA') + stickX));
   const c = Math.cos(active.angle), s = Math.sin(active.angle);
-  const challenge = practice ? { speed: 1 } : challengeEffects(active.level, active.x, active.y, now);
+  const challenge = practice || room ? { speed: 1 } : challengeEffects(active.level, active.x, active.y, now);
   const sneaking = isCrouching();
-  const sprint = sprintFrame(stamina, exhausted, !sneaking && (sprintToggle || keys.has('KeyE')),
-    Boolean(forward || strafe), dt);
+  const sprint = sprintFrame(stamina, exhausted, !sneaking && (stickSprinting || sprintToggle || keys.has('KeyE')),
+    Boolean(forward || strafe), dt, hasSkill(active, 'deep-breath') ? 19.6 : 28);
   stamina = sprint.stamina;
   exhausted = sprint.exhausted;
-  const speed = dt * (sneaking ? 1.65 : sprint.sprinting ? 5.1 : 3.2) * challenge.speed / Math.max(1, Math.hypot(forward, strafe));
+  const walkingSpeed = hasSkill(active, 'trail-pace') ? 3.584 : 3.2;
+  const onlineEffect = room && Date.now() < room.player.effectUntil ? fruits[room.player.fruit]?.effect : null;
+  const roomBoost = ['gale', 'dawn'].includes(onlineEffect) ? 1.28 : 1;
+  const boost = !sneaking && (usingFruit('gale', now) || usingFruit('dawn', now) || (usingFruit('veil', now) && fruitEffect.awakened)) ? (fruitEffect.awakened ? 1.48 : 1.28) : 1;
+  const speed = dt * (sneaking ? 1.65 : sprint.sprinting ? 5.1 : walkingSpeed) * boost * roomBoost * challenge.speed / Math.max(1, Math.hypot(forward, strafe));
   const beforeX = active.x, beforeY = active.y;
-  move((c * forward - s * strafe) * speed, (s * forward + c * strafe) * speed);
+  if (!room?.result) move((c * forward - s * strafe) * speed, (s * forward + c * strafe) * speed);
   if (!busy) playFootsteps(Math.hypot(active.x - beforeX, active.y - beforeY),
     challenge.terrain, sneaking, sprint.sprinting);
   const heightGoal = sneaking ? .37 : .52;
@@ -998,23 +1480,45 @@ function tick(now) {
     if (sneaking) updatePractice('crouch');
     if (sprint.sprinting) updatePractice('sprint');
   }
-  if (!busy && !practice && challenge.push) move(0, challenge.push * dt);
-  if (!busy && !practice && challenge.damage && now >= nextTerrainHit) {
+  if (!busy && !practice && !room && challenge.push) move(0, challenge.push * dt);
+  if (!busy && !practice && !room && challenge.damage && now >= nextTerrainHit) {
     nextTerrainHit = now + 1100;
-    active.health -= challenge.damage;
+    const shield = usingFruit('ward', now) ? (fruitEffect.awakened ? .33 : .5) :
+      usingFruit('dawn', now) && fruitEffect.awakened ? .5 : 1;
+    const damage = Math.ceil(challenge.damage * shield);
+    active.health -= damage;
     const knockout = active.health <= 0;
     if (knockout) { Object.assign(active, camp, { health: maxHealth }); resetSprint(); resetView(); }
     hurtUntil = now + 180;
     renderHealth();
-    message(knockout ? 'You returned to camp. Your collection is safe.' : 'Terrain damage · ' + challenge.damage + ' HP.');
+    message(knockout ? 'You returned to camp. Your collection is safe.' : 'Terrain damage · ' + damage + ' HP.');
     persist().catch(error => message('Save failed. ' + error.message));
   }
-  if (!busy && !practice) autoWildSpawn(now);
-  if (!busy && !practice) collectSeed();
-  if (!busy && !practice) runWildSloths(active, sloths, now, dt, cell, clearPath, sneaking);
-  if (!busy && !practice) playWildSlothSound(now, c, s);
+  if (!busy && !practice && !room) autoWildSpawn(now);
+  if (!busy && !practice && !room) { collectSeed(); collectTreasureMap(); collectFruit(); }
+  const movingSloths = now < conquerorUntil ? sloths.filter(sloth => !(now < sloth.conquerorStun)) : sloths;
+  if (!busy && !practice && !room) runWildSloths(active, movingSloths, now, dt, cell, clearPath, sneaking || usingFruit('veil', now) || now < hakiUntil || (target && active.food?.some(Boolean)));
+  if (!busy && !practice && !room) playWildSlothSound(now, c, s);
   leaveTracks(active, sloths, now);
-  const hit = busy || practice ? null : wildAttack(active, sloths, now, clearPath);
+  const fruitShield = usingFruit('ward', now) ? (fruitEffect.awakened ? .33 : .5) :
+    usingFruit('dawn', now) && fruitEffect.awakened ? .5 : 1;
+  const damageScale = (hasSkill(active, 'thick-bark') ? .75 : 1) * fruitShield * (now < conquerorUntil ? .20 : now < hakiUntil ? .35 : 1);
+  const bossDamage = !busy ? tickBoss(boss, active, now) : 0;
+  if (bossDamage) {
+    const damage = Math.max(1, Math.round(bossDamage * damageScale));
+    active.health -= damage;
+    if (active.health <= 0) {
+      Object.assign(active, camp, { health: maxHealth });
+      boss = createBoss(active.level);
+      resetSprint();
+      resetView();
+      message('The boss sent you back to camp. Try again when ready.');
+    } else message(boss.name + ' hit you for ' + damage + ' HP.');
+    renderHealth();
+    hurtUntil = now + 180;
+    persist().catch(error => message('Save failed. ' + error.message));
+  }
+  const hit = busy || practice || room ? null : wildAttack(active, movingSloths, now, clearPath, damageScale);
   if (hit) {
     if (hit.respawned) { resetSprint(); resetView(); }
     hurtUntil = now + 180;
@@ -1023,16 +1527,19 @@ function tick(now) {
       varieties[hit.sloth.kind][0] + ' hit you for ' + hit.damage + ' HP.');
     persist().catch(error => message('Save failed. ' + error.message));
   }
-  if (!busy && !practice && (forward || strafe) && now - lastPositionSave >= 12000) {
+  if (!busy && !practice && !room && (forward || strafe) && now - lastPositionSave >= 12000) {
     lastPositionSave = now;
     persist().catch(error => message('Autosave failed. ' + error.message));
   }
+  if (room) syncRoom(now);
   draw(now);
-  if (!busy && !practice && target && recordSighting(active, target.kind)) {
+  const observed = sightingTarget || (target?.boss ? null : target);
+  if (!busy && !practice && !room && observed && recordSighting(active, observed.kind)) {
     renderWildlife();
+    if (sightingTarget) message('Logged ' + varieties[observed.kind][0] + ' in the wildlife journal.');
     persist().catch(error => message('Could not save your sighting. ' + error.message));
   }
-  const cooling = now - lastSwing < 420;
+  const cooling = now - lastSwing < swordRecovery(now);
   for (const sword of attackButtons) {
     if (sword.disabled !== cooling) sword.disabled = cooling;
   }
@@ -1055,32 +1562,52 @@ function renderFood() {
   selector.replaceChildren(...(empty ? [new Option('No food in bag', '')] : options));
   if (options.some(option => option.value === previous)) selector.value = previous;
   selector.disabled = empty;
+  byId('previousFood').disabled = byId('nextFood').disabled = options.length < 2;
 }
 
+function bestFoodFor(kind) {
+  const candidates = foods.map((_, item) => item).filter(item =>
+    active.food?.[item] && foodPower(item) >= minimumFoodPower(kind));
+  candidates.sort((a, b) => foodPower(a) - foodPower(b));
+  return candidates[0];
+}
+
+function cycleFood(direction) {
+  const selector = byId('tameFood');
+  if (!active || room || practice || selector.disabled) return;
+  selector.selectedIndex = (selector.selectedIndex + direction + selector.length) % selector.length;
+  message('Selected ' + foods[Number(selector.value)][0] + '.');
+}
+
+byId('previousFood').addEventListener('click', () => cycleFood(-1));
+byId('nextFood').addEventListener('click', () => cycleFood(1));
+
 function tame() {
-  if (busy || !active || practice) return;
+  if (target?.boss) { message('Biome bosses are battle encounters.'); return; }
+  if (busy || !active || practice || room) return;
   const selector = byId('tameFood');
   if (selector.value === '') {
     message('Harvest food in the Garden or buy a pack in the Battle Shop.');
     return;
   }
   if (!target || !canEncounter(active, target)) {
-    message('Get close to a wild sloth and aim at it to offer food.');
-    return;
-  }
-  if (isSkittish(target.kind) && !isCrouching()) {
-    message('This sloth is skittish. Crouch before offering food.');
+    message('Aim at a nearby wild sloth, then offer food.');
     return;
   }
   const now = performance.now();
   if (now - lastOffer < 320) return;
-  const item = Number(selector.value);
+  let item = Number(selector.value);
   const minimum = minimumFoodPower(target.kind);
   if (foodPower(item) < minimum) {
-    message(varieties[target.kind][0] + ' needs food worth at least +' + minimum + ' trust. Your food is still in the bag.');
-    return;
+    item = bestFoodFor(target.kind);
+    if (item === undefined) {
+      message(varieties[target.kind][0] + ' needs +' + minimum + ' trust. Use Match Food or visit the shop.');
+      return;
+    }
+    selector.value = String(item);
   }
-  const result = offerFood(active, target.id, target.kind, item);
+  const extraTrust = 1 + (hasSkill(active, 'forest-friend') ? 2 : Number(hasSkill(active, 'gentle-hand')));
+  const result = offerFood(active, target.id, target.kind, item, extraTrust);
   if (!result) return;
   lastOffer = now;
   tamingEffect = { time: now, joined: result.tamed };
@@ -1088,30 +1615,64 @@ function tame() {
   renderFood();
   const name = varieties[target.kind][0];
   if (result.tamed) {
-    active.coins += 8 + (wildHitsToTame(target.kind) - 3) * 4;
-    saveUpdate(name + ' joined your collection!');
+    const reward = 8 + (wildHitsToTame(target.kind) - 3) * 4;
+    const tutorialBonus = active.tutorial && !active.tutorialReward ? 25 : 0;
+    if (tutorialBonus) active.tutorialReward = true;
+    active.coins = Math.min(10000, active.coins + reward + tutorialBonus);
+    saveUpdate(name + ' joined your collection!' + (tutorialBonus ? ' Tutorial bonus: 25 coins.' : ''));
   } else {
     message(name + ' accepted ' + foods[item][0] + ' · ' + result.progress + '/' + result.needed + ' trust.');
     persist().catch(error => message('Save failed. ' + error.message));
   }
 }
 
+function swordRecovery(now) {
+  const blade = equippedSword(active);
+  return usingFruit('spark', now) ? Math.round(blade.recovery * .55) :
+    hasSkill(active, 'steady-blade') ? Math.round(blade.recovery * .75) : blade.recovery;
+}
+
 function swingSword() {
   if (!active || busy) return;
   const now = performance.now();
-  if (now - lastSwing < 420) return;
+  if (now - lastSwing < swordRecovery(now)) return;
   lastSwing = now;
+  if (room) {
+    if (room.mode === 'duel' && room.peer && !room.result) room.attack = true;
+    return;
+  }
   if (practice) {
     message(target?.dummy ? 'Training dummy hit.' : 'Move closer and aim at the training dummy.');
     if (target?.dummy) updatePractice('sword');
+    return;
+  }
+  if (target?.boss) {
+    const blade = equippedSword(active);
+    if (Math.hypot(active.x - boss.x, active.y - boss.y) > blade.reach) {
+      message('Move within sword range, then dodge the boss wind-up.');
+      return;
+    }
+    const power = blade.hits + (now < conquerorUntil ? 2 : Number(now < hakiUntil)) + Number(usingFruit('spark', now) && fruitEffect.awakened);
+    boss.health = Math.max(0, boss.health - power);
+    if (boss.health > 0) { message(boss.name + ' · ' + boss.health + ' HP left.'); return; }
+    (active.bossWins ??= []).push(active.level);
+    const payout = Math.min(10000 - active.coins, boss.reward);
+    active.coins += payout;
+    saveUpdate(boss.name + ' defeated · +' + payout + ' coins and 1 skill point.');
     return;
   }
   if (!target || !canEncounter(active, target)) {
     message('Get close to a wild sloth and aim at it to swing the sword.');
     return;
   }
+  const blade = equippedSword(active);
+  if (Math.hypot(active.x - target.x, active.y - target.y) > blade.reach) {
+    message('Move closer to attack with ' + blade.name + '.');
+    return;
+  }
   const name = varieties[target.kind][0];
-  const result = swordStrike(active, target);
+  const power = blade.hits + (now < conquerorUntil ? 2 : Number(now < hakiUntil)) + Number(usingFruit('spark', now) && fruitEffect.awakened);
+  const result = swordStrike(active, target, power);
   if (result.remaining) {
     target.fleeUntil = now + 1300;
     message(name + ' · ' + result.remaining + ' sword hits left.');
@@ -1120,12 +1681,90 @@ function swingSword() {
   }
 }
 
+function roomRequest(action, data) {
+  return api('/api/first-person/' + action, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
+  });
+}
+
+async function startRoom(action, payload) {
+  if (!user || busy || active) return;
+  busy = true;
+  try {
+    room = await roomRequest(action, { ...payload, worldId: byId('roomLoadout').value });
+    byId('activeRoomCode').textContent = room.code;
+    byId('roomCopyStatus').textContent = '';
+    nextRoomSync = 0;
+    enter({ name: room.mode === 'duel' ? 'First-person duel' : 'Shared Canopy Camp',
+      seed: room.seed, ...room.player, tamed: [], rules: 7 });
+    showRoomStatus();
+  } catch (error) {
+    byId('roomStatus').textContent = error.message;
+  } finally { busy = false; }
+}
+
+function showRoomStatus() {
+  const panel = byId('roomReport');
+  const text = room.result ? (room.result === 'win' ? 'You won the duel!' : 'You lost the duel.') :
+    room.peer ? room.peer.name + (room.mode === 'duel' ? ' · ' + room.peer.health + ' HP' : ' joined your world.') :
+    'Waiting for a friend · Room ' + room.code;
+  if (panel.textContent !== text) panel.textContent = text;
+}
+
+function syncRoom(now) {
+  if (busy || roomSyncing || now < nextRoomSync) return;
+  roomSyncing = true;
+  nextRoomSync = now + 145;
+  const current = room;
+  const { x, y, angle } = active;
+  const attack = Boolean(current.attack), power = Boolean(current.power);
+  current.attack = current.power = false;
+  roomRequest('sync', { code: current.code, x, y, angle, attack, power }).then(state => {
+    if (room !== current) return;
+    if (Math.hypot(x - state.player.x, y - state.player.y) > .05) {
+      active.x = state.player.x;
+      active.y = state.player.y;
+    }
+    const previousHealth = active.health;
+    Object.assign(current, state);
+    active.health = state.player.health;
+    if (previousHealth > active.health) hurtUntil = performance.now() + 180;
+    if (previousHealth !== active.health) renderHealth();
+    showRoomStatus();
+  }).catch(error => {
+    if (room !== current) return;
+    nextRoomSync = performance.now() + 1500;
+    byId('roomReport').textContent = error.message;
+  }).finally(() => {
+    if (room === current) roomSyncing = false;
+  });
+}
+
+byId('hostExplore').addEventListener('click', () => startRoom('create', { mode: 'explore' }));
+byId('hostDuel').addEventListener('click', () => startRoom('create', { mode: 'duel' }));
+byId('roomJoin').addEventListener('submit', event => {
+  event.preventDefault();
+  startRoom('join', { code: byId('roomCode').value.trim().toUpperCase() });
+});
+
+byId('copyRoomCode').addEventListener('click', async () => {
+  if (!room) return;
+  try {
+    await navigator.clipboard.writeText(room.code);
+    byId('roomCopyStatus').textContent = 'Code copied.';
+  } catch {
+    byId('roomCopyStatus').textContent = 'Share code ' + room.code + '.';
+  }
+});
+
 byId('create').addEventListener('submit', async event => {
   event.preventDefault();
   if (busy || worlds.length >= limit) return;
   busy = true;
+  const tutorial = event.submitter?.id === 'startTutorial';
   const world = {
-    id: crypto.randomUUID(), name: byId('name').value.trim() || 'Canopy Camp',
+    id: crypto.randomUUID(), name: byId('name').value.trim() || (tutorial ? 'Training Camp' : 'Canopy Camp'),
+    ...(tutorial ? { tutorial: true } : {}),
     seed: crypto.getRandomValues(new Uint32Array(1))[0], ...camp, health: maxHealth, tamed: [], rules: 7
   };
   active = world;
@@ -1140,6 +1779,11 @@ async function leaveWorld(destination) {
   busy = true;
   try {
     await persist();
+    if (room) {
+      await roomRequest('leave', { code: room.code }).catch(() => {});
+      room = null;
+      roomSyncing = false;
+    }
     const leavingPractice = Boolean(practice);
     practice = null;
     cancelAnimationFrame(frame);
@@ -1171,14 +1815,29 @@ function lookVertically(delta) {
   horizon = Math.round(screenCenter + Math.tan(pitch) * screenCenter);
 }
 
+function setBinoculars(value) {
+  binoculars = value;
+  focal = value ? standardFocal * 1.92 : standardFocal;
+  binocularToggle.setAttribute('aria-pressed', String(value));
+  binocularToggle.textContent = value ? 'Lower binoculars' : 'Binoculars';
+}
+
+binocularToggle.addEventListener('click', () => {
+  if (active && !busy && !practice) setBinoculars(!binoculars);
+});
+
 function resetView() {
+  setBinoculars(false);
   eyeHeight -= jumpHeight;
   pitch = jumpHeight = jumpVelocity = 0;
   horizon = screenCenter;
 }
 
 function jump() {
-  if (active && !busy && !jumpHeight && !jumpVelocity) jumpVelocity = 3.2;
+  if (active && !busy && !jumpHeight && !jumpVelocity) {
+    const onlineDawn = room && Date.now() < room.player.effectUntil && fruits[room.player.fruit]?.effect === 'dawn';
+    jumpVelocity = onlineDawn ? 4.5 : usingFruit('dawn', performance.now()) ? (fruitEffect.awakened ? 5.3 : 4.5) : 3.2;
+  }
 }
 
 for (const id of ['jump', 'touchJump']) {
@@ -1194,6 +1853,8 @@ const attackButtons = [byId('sword'), byId('touchAttack')];
 function resetStick() {
   stickPointer = null;
   stickX = stickY = 0;
+  stickSprinting = false;
+  moveStick.classList.remove('stick-sprinting');
   moveStick.style.setProperty('--stick-x', '0px');
   moveStick.style.setProperty('--stick-y', '0px');
 }
@@ -1207,6 +1868,8 @@ function moveStickTo(event) {
   const magnitude = Math.min(1, Math.max(0, (distance - .12) / .88));
   stickX = distance ? x / distance * magnitude : 0;
   stickY = distance ? y / distance * magnitude : 0;
+  stickSprinting = stickY < (stickSprinting ? -.78 : -.92);
+  moveStick.classList.toggle('stick-sprinting', stickSprinting);
   moveStick.style.setProperty('--stick-x', stickX * travel + 'px');
   moveStick.style.setProperty('--stick-y', stickY * travel + 'px');
 }
@@ -1228,11 +1891,19 @@ for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
 
 
 document.addEventListener('keydown', event => {
-  if (!active || byId('play').hidden || ['SELECT', 'INPUT'].includes(document.activeElement?.tagName) || (event.code === 'Space' && document.activeElement?.tagName === 'BUTTON')) return;
-  if (!/^(Key[WASDE]|Arrow(Left|Right|Up|Down)|Shift(Left|Right)|Space|KeyF|KeyQ)$/.test(event.code)) return;
+  if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || !active || byId('play').hidden || ['SELECT', 'INPUT'].includes(document.activeElement?.tagName) || (event.code === 'Space' && document.activeElement?.tagName === 'BUTTON')) return;
+  if (!/^(Key[WASDE]|Arrow(Left|Right|Up|Down)|Shift(Left|Right)|Space|KeyF|KeyQ|KeyB|KeyR|KeyH|BracketLeft|BracketRight)$/.test(event.code)) return;
   event.preventDefault();
   if (event.code === 'Space' && !event.repeat) jump();
   if (event.code === 'KeyQ' && !event.repeat) tame();
+  if (event.code === 'KeyH' && !event.repeat) {
+    if (event.shiftKey) activateConqueror();
+    else activateHaki();
+  }
+  if (event.code === 'BracketLeft' && !event.repeat) cycleFood(-1);
+  if (event.code === 'BracketRight' && !event.repeat) cycleFood(1);
+  if (event.code === 'KeyR' && !event.repeat) useFruit(event.shiftKey);
+  if (event.code === 'KeyB' && !event.repeat && !practice && !busy) setBinoculars(!binoculars);
   if (event.code === 'KeyF' && !event.repeat) swingSword();
   keys.add(event.code);
 });
@@ -1285,20 +1956,20 @@ document.addEventListener('mousemove', event => {
   }
 });
 byId('matchFood').addEventListener('click', () => {
+  if (target?.boss) { message('Biome bosses are battle encounters.'); return; }
   if (!active || !target || !canEncounter(active, target)) {
     message('Aim at a nearby wild sloth first.');
     return;
   }
   const minimum = minimumFoodPower(target.kind);
-  const candidates = foods.map((_, item) => item).filter(item => active.food?.[item] && foodPower(item) >= minimum);
-  candidates.sort((a, b) => foodPower(a) - foodPower(b));
-  const item = candidates[0];
+  const item = bestFoodFor(target.kind);
   if (item === undefined) {
-    message('Your bag has no food worth +' + minimum + ' trust or more.');
+    message('You need food with +' + minimum + ' trust for ' + varieties[target.kind][0] + '.');
     return;
   }
   byId('tameFood').value = String(item);
   message('Selected ' + foods[item][0] + '.');
+
 });
 byId('tame').addEventListener('click', tame);
 byId('sword').addEventListener('click', swingSword);
