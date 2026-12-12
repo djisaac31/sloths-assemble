@@ -16,6 +16,7 @@ const skillTree = import('./public/skill-tree.mjs');
 const fruitPowers = import('./public/fruit-powers.mjs');
 const swords = import('./public/swords.mjs');
 const campaign = import('./public/campaign.mjs');
+const campaignKit = import('./public/campaign-kit.mjs');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
@@ -265,7 +266,7 @@ async function handleApi(req, res, pathname) {
       const world = await readBody(req);
       const gardenRules = await gardenData;
       const { campQuest } = await campProgress;
-      if (!validWorld(world, await worldData, gardenRules, await biomeMap, await biomeGoals, await skillTree, await fruitPowers, await swords, await campaign)) return sendJson(res, 400, { error: 'Invalid world save.' });
+      if (!validWorld(world, await worldData, gardenRules, await biomeMap, await biomeGoals, await skillTree, await fruitPowers, await swords, await campaign, await campaignKit)) return sendJson(res, 400, { error: 'Invalid world save.' });
       const response = await updateUsers(users => {
         const user = users.find(item => item.id === session.userId);
         if (!user) return [401, { error: 'Log in again to save.' }];
@@ -277,6 +278,10 @@ async function handleApi(req, res, pathname) {
         if ((world.campaignChapters?.length ?? 0) < (previousWorld.campaignChapters?.length ?? 0) ||
             previousWorld.campaignBossWins?.some(chapter => !world.campaignBossWins?.includes(chapter))) {
           return [409, { error: 'Campaign progress changed. Reopen this world before saving.' }];
+        }
+        if (Object.entries(previousWorld.campaignItemSpends ?? {}).some(([id, count]) =>
+          (world.campaignItemSpends?.[id] ?? 0) < count)) {
+          return [409, { error: 'Your campaign items changed. Reopen this world before saving.' }];
         }
         const previous = gardenPots(previousWorld);
         const oldRewards = previousWorld.campRewards ?? [];
@@ -360,7 +365,7 @@ function validBiomeList(list, count) {
     list.every(level => Number.isInteger(level) && level >= 0 && level < count);
 }
 
-function validWorld(world, catalogue, garden, maps, goals, skills, powers, blades, story) {
+function validWorld(world, catalogue, garden, maps, goals, skills, powers, blades, story, kit) {
   const capacity = catalogue.totalWildEncounters + catalogue.fusionRecipes.length;
   return world && typeof world.id === 'string' && /^[a-f0-9-]{36}$/.test(world.id) &&
     typeof world.name === 'string' && world.name.trim().length > 0 && world.name.length <= 32 &&
@@ -430,7 +435,7 @@ function validWorld(world, catalogue, garden, maps, goals, skills, powers, blade
         world.garden.harvested >= 1 && world.garden.harvested <= 5)) &&
       (world.garden.pots === undefined || (Array.isArray(world.garden.pots) && world.garden.pots.length < garden.potLimit &&
         world.garden.pots.every(validPot))) && goals.seedBalance(world) >= 0)) &&
-    story.validCampaignProgress(world) &&
+    story.validCampaignProgress(world) && kit.validateCampaignKit(world, story.chapterTitles.length) &&
     (world.trust === undefined || (world.trust && typeof world.trust === 'object' && !Array.isArray(world.trust) &&
       Object.entries(world.trust).every(([key, progress]) => {
         const id = Number(key);

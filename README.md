@@ -11,4 +11,6 @@ If the homepage shows guest mode, open `/api/health`. If it reports `"storage":"
 
 Free Render Postgres expires after 30 days. Choose a database without that deadline for long-term saves. The game creates its table automatically on first use. Guest worlds remain in the browser's guest profile. Existing accounts on a different database or disk require a separate migration. A server restart may require players to log in again.
 
+For a free local copy of existing progress, sign in while the database is available, open **Continue Game**, and choose **Copy account worlds to this browser**. Sign out from **Home** to use those worlds. Existing browser copies are kept, and browser saves stay with this browser profile and site address.
+
 Use Node 20 or later for local play. Run `npm ci` and `npm start`. Local mode uses the existing JSON save format unless `DATABASE_URL` is set.

@@ -19,9 +19,11 @@ import { buildDuelMap } from './room-layout.mjs?v=68';
 
 import { equippedSword } from './swords.mjs?v=69';
 
-import { createBoss, tickBoss } from './biome-bosses.mjs?v=75';
+import { createBoss, tickBoss } from './biome-bosses.mjs?v=76';
 
 import { campaignChapter, chapterTitles, chapterBiome, campaignFights } from './campaign.mjs?v=75';
+
+import { difficulties, difficultyFor, campaignItems, campaignItemCount, rewardsForChapter, campaignScenes } from './campaign-kit.mjs?v=76';
 
 const byId = id => document.getElementById(id);
 const canvas = byId('view');
@@ -50,6 +52,7 @@ const moveStick = byId('moveStick');
 let stickX = 0, stickY = 0, stickSprinting = false;
 const forestFloor = createForestFloor(width, height);
 let shortcut, practice, room, boss;
+let itemWardUntil = 0, currentScene = 0, sceneLine = 0;
 let nextRoomSync = 0, roomSyncing = false;
 let fruitEffect = null, hakiUntil = 0, hakiReadyAt = 0, hakiStarted = -Infinity, conquerorUntil = 0;
 let eyeHeight = .52;
@@ -161,6 +164,23 @@ function persist() {
   return saving;
 }
 
+byId('copyWorlds').addEventListener('click', () => {
+  if (!user || !worlds.length) return;
+  try {
+    const copies = JSON.parse(localStorage.getItem(guestKey) || '[]');
+    const savedIds = new Set(copies.map(world => world.id));
+    const newCopies = worlds.filter(world => !savedIds.has(world.id));
+    if (!newCopies.length) {
+      message('Your worlds already have copies in this browser.');
+      return;
+    }
+    localStorage.setItem(guestKey, JSON.stringify(copies.concat(newCopies)));
+    message('Copied ' + newCopies.length + ' world(s). Sign out from Home to play the browser copies.');
+  } catch {
+    message('Could not save copies. Check that browser storage is enabled and has space.');
+  }
+});
+
 function renderMenu() {
   byId('roomControls').hidden = !user;
   byId('roomGuest').hidden = Boolean(user);
@@ -170,6 +190,7 @@ function renderMenu() {
     new Option(world.name + ' · ' + fruits[world.equippedFruit].name, world.id)));
   byId('menu').hidden = false;
   byId('play').hidden = true;
+  byId('browserCopy').hidden = !user || mode !== 'continue' || !worlds.length;
   const continuing = mode === 'continue';
   byId('modeTitle').textContent = continuing ? 'Continue Game' : 'Start Game';
   byId('create').hidden = continuing;
@@ -201,13 +222,23 @@ function renderMenu() {
   }
 }
 
+function scaleBossDifficulty(enemy) {
+  if (!enemy?.health) return enemy;
+  const difficulty = difficultyFor(active);
+  const fraction = enemy.health / enemy.maxHealth;
+  enemy.maxHealth = Math.round(enemy.baseHealth * difficulty.bossHealth);
+  enemy.health = Math.max(1, Math.round(enemy.maxHealth * fraction));
+  enemy.windup = difficulty.windup;
+  return enemy;
+}
+
 function activeBoss() {
   if (room || practice) return null;
   const chapter = active.campaignChapters?.length ?? 0;
   if (chapterBiome[chapter] === active.level && campaignFights[chapter] && !active.campaignBossWins?.includes(chapter)) {
-    return createBoss(active.level, campaignFights[chapter], chapter);
+    return scaleBossDifficulty(createBoss(active.level, campaignFights[chapter], chapter));
   }
-  return active.bossWins?.includes(active.level) ? null : createBoss(active.level);
+  return active.bossWins?.includes(active.level) ? null : scaleBossDifficulty(createBoss(active.level));
 }
 
 function buildWorld() {
@@ -463,6 +494,95 @@ function renderFieldReport() {
     defeated + ' sword defeats · ' + (coins >= 0 ? '+' : '') + coins + ' coins';
 }
 
+const sceneDialog = byId('campaignScene');
+
+function showSceneLine() {
+  const scene = campaignScenes[currentScene];
+  byId('sceneTitle').textContent = scene[0];
+  byId('sceneLine').textContent = scene[sceneLine + 1];
+  byId('sceneNext').textContent = sceneLine === scene.length - 2 ? 'Continue to game' : 'Next';
+}
+
+function playCampaignScene(replay = false) {
+  if (!active || room || practice || busy || sceneDialog.open) return;
+  const index = active.campaignChapters?.length ?? 0;
+  if (!replay && (!(active.campaignStory || index) || active.campaignScenes?.includes(index))) return;
+  currentScene = index;
+  sceneLine = 0;
+  sceneDialog.dataset.biome = String(chapterBiome[index] ?? 3);
+  resetInput();
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  showSceneLine();
+  sceneDialog.showModal();
+}
+
+byId('watchScene').addEventListener('click', () => playCampaignScene(true));
+byId('sceneNext').addEventListener('click', () => {
+  if (sceneLine === campaignScenes[currentScene].length - 2) sceneDialog.close();
+  else {
+    sceneLine++;
+    showSceneLine();
+  }
+});
+byId('sceneSkip').addEventListener('click', () => sceneDialog.close());
+sceneDialog.addEventListener('close', () => {
+  if (!active || room || practice) return;
+  if (!active.campaignScenes?.includes(currentScene)) {
+    (active.campaignScenes ??= []).push(currentScene);
+    persist().catch(error => message('Could not save your scene progress. ' + error.message));
+  }
+  canvas.focus({ preventScroll: true });
+});
+
+function renderCampaignKit() {
+  byId('difficultySetting').value = active.difficulty ?? 'standard';
+  byId('difficultyDetail').textContent = difficultyFor(active).detail;
+  const select = byId('campaignItem');
+  const previous = select.value;
+  select.replaceChildren(...Object.entries(campaignItems).flatMap(([id, item]) => {
+    const count = campaignItemCount(active, id);
+    return count ? [new Option(item.name + ' × ' + count, id)] : [];
+  }));
+  if ([...select.options].some(option => option.value === previous)) select.value = previous;
+  select.disabled = !select.options.length;
+  if (select.disabled) select.add(new Option('No supplies yet', ''));
+  renderItemChoice();
+}
+
+function renderItemChoice() {
+  const item = campaignItems[byId('campaignItem').value];
+  byId('campaignItemDetail').textContent = item?.detail ?? 'Complete chapters to earn supplies.';
+  byId('campaignItemUse').disabled = !item;
+}
+
+byId('campaignItem').addEventListener('change', renderItemChoice);
+byId('difficultySetting').addEventListener('change', event => {
+  const difficulty = event.target.value;
+  if (!active || room || practice || busy || !Object.hasOwn(difficulties, difficulty)) return;
+  active.difficulty = difficulty;
+  scaleBossDifficulty(boss);
+  saveUpdate('Difficulty set to ' + difficulties[difficulty].name + '.');
+});
+byId('campaignItemUse').addEventListener('click', () => {
+  if (!active || room || practice || busy) return;
+  const id = byId('campaignItem').value;
+  if (!Object.hasOwn(campaignItems, id) || campaignItemCount(active, id) <= 0) return;
+  const now = performance.now();
+  if ((id === 'tonic' && active.health === maxHealth) || (id === 'tea' && stamina >= 100) ||
+      (id === 'ward' && now < itemWardUntil)) {
+    message('Save that supply for when you need it.');
+    return;
+  }
+  if (id === 'tonic') {
+    active.health = Math.min(maxHealth, active.health + 40);
+    renderHealth();
+  } else if (id === 'tea') resetSprint();
+  else itemWardUntil = now + 8000;
+  const spent = active.campaignItemSpends ??= {};
+  spent[id] = (spent[id] || 0) + 1;
+  saveUpdate('Used ' + campaignItems[id].name + '. ' + campaignItems[id].detail);
+});
+
 function renderCampaign() {
   const current = active.campaignChapters?.length ?? 0;
   const finished = current === chapterTitles.length;
@@ -492,6 +612,11 @@ function renderCampaign() {
   go.hidden = finished || chapter.biome === active.level;
   go.textContent = finished ? '' : 'Travel to ' + levels[chapter.biome][0];
   go.disabled = chapter.biome > unlockedLevel(active);
+  const supplies = Object.entries(rewardsForChapter(current)).map(([id, count]) =>
+    campaignItems[id].name + ' × ' + count).join(', ');
+  byId('campaignReward').textContent = finished ? 'Title earned · Beacon Guardian' :
+    'Chapter rewards · ' + chapter.reward + ' coins and ' + supplies;
+  renderCampaignKit();
   const garden = byId('campaignGarden');
   const harvested = active.garden?.harvested ?? 0;
   garden.hidden = finished || !((current === 0 && harvested < 1) || (current === 4 && harvested < 5));
@@ -526,6 +651,7 @@ byId('lightBeacon').addEventListener('click', async () => {
     collection();
     message('Could not save this chapter. ' + error.message);
   } finally { busy = false; }
+  if ((active.campaignChapters?.length ?? 0) > current) playCampaignScene();
 });
 
 byId('campaignTravel').addEventListener('click', () => {
@@ -782,6 +908,7 @@ function saveUpdate(text) {
 function enter(world) {
   active = world;
   fruitEffect = null;
+  itemWardUntil = 0;
   hakiUntil = hakiReadyAt = 0;
   hakiStarted = -Infinity;
   conquerorUntil = 0;
@@ -832,6 +959,7 @@ function enter(world) {
   canvas.focus();
   last = 0;
   frame = requestAnimationFrame(tick);
+  queueMicrotask(() => { if (active === world) playCampaignScene(); });
 }
 
 function cell(x, y) { return grid[Math.floor(y)]?.[Math.floor(x)] ?? 2; }
@@ -1518,6 +1646,11 @@ function isCrouching() {
 function tick(now) {
   const dt = last ? Math.min((now - last) / 1000, .05) : 0;
   last = now;
+  if (sceneDialog.open) {
+    sampleTime = sampleFrames = 0;
+    frame = requestAnimationFrame(tick);
+    return;
+  }
   sampleTime ||= now;
   const sampleDuration = now - sampleTime;
   if (sampleDuration >= 2000) {
@@ -1571,7 +1704,7 @@ function tick(now) {
     nextTerrainHit = now + 1100;
     const shield = usingFruit('ward', now) ? (fruitEffect.awakened ? .33 : .5) :
       usingFruit('dawn', now) && fruitEffect.awakened ? .5 : 1;
-    const damage = Math.ceil(challenge.damage * shield);
+    const damage = Math.max(1, Math.ceil(challenge.damage * shield * difficultyFor(active).damage * (now < itemWardUntil ? .5 : 1)));
     active.health -= damage;
     const knockout = active.health <= 0;
     if (knockout) { Object.assign(active, camp, { health: maxHealth }); resetSprint(); resetView(); }
@@ -1588,7 +1721,7 @@ function tick(now) {
   leaveTracks(active, sloths, now);
   const fruitShield = usingFruit('ward', now) ? (fruitEffect.awakened ? .33 : .5) :
     usingFruit('dawn', now) && fruitEffect.awakened ? .5 : 1;
-  const damageScale = (hasSkill(active, 'thick-bark') ? .75 : 1) * fruitShield * (now < conquerorUntil ? .20 : now < hakiUntil ? .35 : 1);
+  const damageScale = difficultyFor(active).damage * (now < itemWardUntil ? .5 : 1) * (hasSkill(active, 'thick-bark') ? .75 : 1) * fruitShield * (now < conquerorUntil ? .20 : now < hakiUntil ? .35 : 1);
   const bossDamage = !busy ? tickBoss(boss, active, now) : 0;
   if (bossDamage) {
     const damage = Math.max(1, Math.round(bossDamage * damageScale));
@@ -1854,6 +1987,8 @@ byId('create').addEventListener('submit', async event => {
   const world = {
     id: crypto.randomUUID(), name: byId('name').value.trim() || (campaign ? 'Beacon Expedition' : tutorial ? 'Training Camp' : 'Canopy Camp'),
     ...(tutorial ? { tutorial: true } : {}),
+    ...(campaign ? { campaignStory: true } : {}),
+    difficulty: byId('newDifficulty').value,
     seed: crypto.getRandomValues(new Uint32Array(1))[0], ...camp, health: maxHealth, tamed: [], rules: 7
   };
   active = world;
@@ -1980,7 +2115,7 @@ for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
 
 
 document.addEventListener('keydown', event => {
-  if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || !active || byId('play').hidden || ['SELECT', 'INPUT'].includes(document.activeElement?.tagName) || (event.code === 'Space' && document.activeElement?.tagName === 'BUTTON')) return;
+  if (sceneDialog.open || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || !active || byId('play').hidden || ['SELECT', 'INPUT'].includes(document.activeElement?.tagName) || (event.code === 'Space' && document.activeElement?.tagName === 'BUTTON')) return;
   if (!/^(Key[WASDE]|Arrow(Left|Right|Up|Down)|Shift(Left|Right)|Space|KeyF|KeyQ|KeyB|KeyR|KeyH|BracketLeft|BracketRight)$/.test(event.code)) return;
   event.preventDefault();
   if (event.code === 'Space' && !event.repeat) jump();

@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Play | Sloths Assemble</title>
-  <link rel="stylesheet" href="/game.css?v=75">
+  <link rel="stylesheet" href="/game.css?v=76">
   <link rel="stylesheet" href="/menu.css?v=63">
-  <script type="module" src="/game.js?v=75"></script>
+  <script type="module" src="/game.js?v=77"></script>
 </head>
 <body>
   <main>
@@ -31,6 +31,12 @@
       <form id="create">
         <label for="name">World name</label>
         <input id="name" maxlength="32" placeholder="Canopy Camp">
+        <label for="newDifficulty">Difficulty</label>
+        <select id="newDifficulty">
+          <option value="story">Story</option>
+          <option value="standard" selected>Standard</option>
+          <option value="veteran">Veteran</option>
+        </select>
         <button>Start Game</button>
         <button id="startTutorial" type="submit">Start Tutorial</button>
         <button id="startCampaign" type="submit">Start Campaign</button>
@@ -53,6 +59,10 @@
           <p id="roomStatus" role="status"></p>
         </div>
       </details>
+      <section id="browserCopy" hidden>
+        <button type="button" id="copyWorlds">Copy account worlds to this browser</button>
+        <p>Keep a local copy of your worlds. After copying, sign out from Home and open Continue Game to play the copies.</p>
+      </section>
       <div id="worlds" aria-label="Saved worlds"></div>
       <div id="emptyWorlds" class="empty-worlds" hidden>
         <h2>No saved worlds yet</h2>
@@ -80,7 +90,26 @@
         <p id="campaignStory"></p>
         <ol id="campaignChapters"></ol>
         <ul id="campaignTasks"></ul>
+        <p id="campaignReward"></p>
+        <div class="campaign-kit">
+          <div>
+            <label for="difficultySetting">World difficulty</label>
+            <select id="difficultySetting">
+              <option value="story">Story</option>
+              <option value="standard">Standard</option>
+              <option value="veteran">Veteran</option>
+            </select>
+            <p id="difficultyDetail"></p>
+          </div>
+          <div>
+            <label for="campaignItem">Supplies</label>
+            <select id="campaignItem"></select>
+            <button type="button" id="campaignItemUse">Use supply</button>
+            <p id="campaignItemDetail"></p>
+          </div>
+        </div>
         <div class="campaign-actions">
+          <button type="button" id="watchScene">Watch cutscene</button>
           <button type="button" id="lightBeacon">Light this beacon</button>
           <button type="button" id="campaignTravel" hidden>Travel to chapter</button>
           <a id="campaignGarden" data-save-world href="/garden.html">Go to the Garden</a>
@@ -215,5 +244,16 @@
     </section>
     <p id="status" role="status"></p>
   </main>
+  <dialog id="campaignScene" class="campaign-scene" aria-labelledby="sceneTitle">
+    <div class="scene-art" aria-hidden="true"><span></span></div>
+    <div class="scene-script">
+      <h2 id="sceneTitle"></h2>
+      <p id="sceneLine" aria-live="polite"></p>
+      <div class="campaign-actions">
+        <button id="sceneNext" type="button">Next</button>
+        <button id="sceneSkip" type="button">Skip cutscene</button>
+      </div>
+    </div>
+  </dialog>
 </body>
 </html>

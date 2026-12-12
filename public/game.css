@@ -255,3 +255,57 @@ select { font: inherit; padding: .45rem; }
 .campaign-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
 #campaignChapters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.6rem), 1fr)); }
 #campaignChapters li { font-size: .86rem; }
+
+.campaign-kit { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: .7rem; margin-block: .7rem; }
+.campaign-kit > div { background: #f9fbed; border: 1px solid #d5e4ce; border-radius: .55rem; padding: .65rem; }
+.campaign-kit p { margin: .35rem 0 0; }
+#campaignReward { color: #693e0e; font-weight: 750; }
+.campaign-scene {
+  width: min(36rem, calc(100% - 1.25rem));
+  padding: 0;
+  border: 1px solid #86977c;
+  border-radius: 1rem;
+  color: #fff7da;
+  background: #183229;
+}
+.campaign-scene::backdrop { background: #0e201ced; }
+.scene-art {
+  --sky: #557a6a;
+  --ridge: #2b5948;
+  position: relative;
+  height: clamp(8rem, 27vh, 15rem);
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 86%, #f8cb7566, transparent 40%), linear-gradient(var(--sky), #b9c68e);
+}
+.campaign-scene[data-biome="1"] .scene-art { --sky: #477d84; --ridge: #2d5753; }
+.campaign-scene[data-biome="2"] .scene-art { --sky: #232c67; --ridge: #33356a; }
+.campaign-scene[data-biome="3"] .scene-art { --sky: #6a487a; --ridge: #734959; }
+.scene-art::before,
+.scene-art::after {
+  content: "";
+  position: absolute;
+  inset: auto -5% 0;
+  height: 72%;
+  background: var(--ridge);
+  clip-path: polygon(0 100%, 0 50%, 11% 22%, 18% 44%, 30% 11%, 42% 52%, 54% 37%, 64% 57%, 77% 6%, 91% 41%, 100% 25%, 100% 100%);
+}
+.scene-art::after { height: 43%; background: #142e2a; transform: scaleX(-1); }
+.scene-art span {
+  position: absolute;
+  z-index: 1;
+  left: calc(50% - .45rem);
+  bottom: 17%;
+  width: .9rem;
+  height: .9rem;
+  border-radius: 50%;
+  background: #fff0a0;
+  box-shadow: 0 0 1.2rem .55rem #ffc05b, 0 0 4rem 1.7rem #ffe49578;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .scene-art span { animation: beacon-glow 2s ease-in-out infinite alternate; }
+  @keyframes beacon-glow { to { opacity: .7; transform: scale(.85); } }
+}
+.scene-script { padding: clamp(1rem, 4vw, 1.6rem); }
+.scene-script h2 { margin: 0; font-size: clamp(1.45rem, 4vw, 2rem); }
+.scene-script p { min-height: 3em; }
+#sceneNext { background: #e7bc6c; color: #302207; border-color: #e7bc6c; }
