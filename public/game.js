@@ -5,7 +5,7 @@ import { forestArt, shadedSloth } from './forest-art.mjs?v=64.1';
 import { createForestFloor } from './forest-floor.mjs?v=64';
 import { slothPixels } from './sloth-art.mjs?v=41';
 import { api, guestKey, loadWorlds, foods, varieties, levels, slothKind, countDefeats, encounterResolved, ownsSloth, wildIds,
-  slothStats, statsText, unlockedLevel, portalProgress, rollId, rollsPerBiome, spawnOdds, wildHitsToTame } from './world-data.mjs?v=70';
+  slothStats, statsText, unlockedLevel, portalProgress, rollId, rollsPerBiome, spawnOdds, wildHitsToTame } from './world-data.mjs?v=74';
 import { camp, canEncounter, isSkittish, nightOnly, leaveTracks, maxHealth, runWildSloths, swordHealth, swordStrike, temperament, wildAttack } from './explore-combat.mjs?v=68';
 import { challengeEffects, challengeInfo, terrainAt, terrainColors } from './biome-challenges.mjs';
 import { foodPower, minimumFoodPower, offerFood, trustNeeded } from './garden-data.mjs?v=67';
@@ -13,13 +13,15 @@ import { campDirection, compassDirection, sprintFrame } from './explore-tools.mj
 
 import { createForestAudio } from './forest-audio.mjs?v=61';
 
-import { skillBranches, skillPoints, hasSkill, canUnlock, conquerorTrial } from './skill-tree.mjs?v=72';
+import { skillBranches, skillPoints, hasSkill, canUnlock, conquerorTrial } from './skill-tree.mjs?v=75';
 import { fruits, masteryTier, assignFruit } from './fruit-powers.mjs?v=68';
 import { buildDuelMap } from './room-layout.mjs?v=68';
 
 import { equippedSword } from './swords.mjs?v=69';
 
-import { createBoss, tickBoss } from './biome-bosses.mjs?v=70';
+import { createBoss, tickBoss } from './biome-bosses.mjs?v=75';
+
+import { campaignChapter, chapterTitles, chapterBiome, campaignFights } from './campaign.mjs?v=75';
 
 const byId = id => document.getElementById(id);
 const canvas = byId('view');
@@ -185,7 +187,8 @@ function renderMenu() {
     title.textContent = world.name;
     const summary = document.createElement('small');
     summary.textContent = levels[world.level ?? 0][0] + ' · ' + countDefeats(world).total + ' tamed · ' + (world.defeated?.length || 0) + ' sword defeats · ' +
-      world.tamed.filter(id => ownsSloth(world, id)).length + ' owned';
+      world.tamed.filter(id => ownsSloth(world, id)).length + ' owned' +
+      (world.campaignChapters?.length ? ' · ' + world.campaignChapters.length + '/' + chapterTitles.length + ' chapters' : '');
     label.append(title, summary);
     const button = document.createElement('button');
     button.textContent = 'Continue ' + world.name;
@@ -198,8 +201,18 @@ function renderMenu() {
   }
 }
 
+function activeBoss() {
+  if (room || practice) return null;
+  const chapter = active.campaignChapters?.length ?? 0;
+  if (chapterBiome[chapter] === active.level && campaignFights[chapter] && !active.campaignBossWins?.includes(chapter)) {
+    return createBoss(active.level, campaignFights[chapter], chapter);
+  }
+  return active.bossWins?.includes(active.level) ? null : createBoss(active.level);
+}
+
 function buildWorld() {
-  boss = !practice && !room && !active.bossWins?.includes(active.level) ? createBoss(active.level) : null;
+  boss = activeBoss();
+  target = null;
   waypoint = null;
   mapCrop = null;
   lastFoodTarget = null;
@@ -393,6 +406,7 @@ function updatePractice(task) {
 function collection() {
   if (practice || room) return;
   renderCampQuest();
+  renderCampaign();
   renderTutorial();
   renderSkillTree();
   renderConquerorTrial();
@@ -448,6 +462,77 @@ function renderFieldReport() {
   byId('fieldReport').textContent = seeds + ' seeds found · ' + tamed + ' sloths tamed · ' +
     defeated + ' sword defeats · ' + (coins >= 0 ? '+' : '') + coins + ' coins';
 }
+
+function renderCampaign() {
+  const current = active.campaignChapters?.length ?? 0;
+  const finished = current === chapterTitles.length;
+  const chapter = campaignChapter(active, finished ? chapterTitles.length - 1 : current);
+  byId('campaignProgress').textContent = current + ' of ' + chapterTitles.length + ' chapters complete';
+  byId('campaignChapter').textContent = finished ? 'Beacon Guardian' : chapter.title;
+  byId('campaignStory').textContent = finished ?
+    'The Dawn Colossus is defeated, and all four beacons are burning again. You earned the Beacon Guardian title.' : chapter.description;
+  byId('campaignChapters').replaceChildren(...chapterTitles.map((title, level) => {
+    const item = document.createElement('li');
+    item.textContent = (level + 1) + '. ' + title;
+    if (level < current) item.className = 'chapter-done';
+    else if (level === current) item.setAttribute('aria-current', 'step');
+    return item;
+  }));
+  byId('campaignTasks').replaceChildren(...(finished ? [] : chapter.objectives.map(([complete, label]) => {
+    const item = document.createElement('li');
+    item.textContent = complete ? '✓ ' + label : label;
+    if (complete) item.className = 'chapter-done';
+    return item;
+  })));
+  const light = byId('lightBeacon');
+  light.hidden = finished || chapter.biome !== active.level;
+  light.textContent = (current < 4 ? 'Light this beacon' : 'Complete chapter') + ' · +' + chapter.reward + ' coins';
+  light.disabled = !chapter.ready;
+  const go = byId('campaignTravel');
+  go.hidden = finished || chapter.biome === active.level;
+  go.textContent = finished ? '' : 'Travel to ' + levels[chapter.biome][0];
+  go.disabled = chapter.biome > unlockedLevel(active);
+  const garden = byId('campaignGarden');
+  const harvested = active.garden?.harvested ?? 0;
+  garden.hidden = finished || !((current === 0 && harvested < 1) || (current === 4 && harvested < 5));
+}
+
+byId('lightBeacon').addEventListener('click', async () => {
+  if (!active || room || practice || busy) return;
+  const current = active.campaignChapters?.length ?? 0;
+  if (current >= chapterTitles.length || active.level !== chapterBiome[current]) return;
+  const chapter = campaignChapter(active, current);
+  if (!chapter.ready) return;
+  busy = true;
+  const before = active.campaignChapters;
+  const previousCoins = active.coins;
+  active.campaignChapters = [...(before ?? []), current];
+  active.coins = Math.min(10000, previousCoins + chapter.reward);
+  try {
+    await persist();
+    if (chapterBiome[current + 1] === active.level && campaignFights[current + 1]) {
+      boss = activeBoss();
+      target = null;
+    }
+    collection();
+    message(current === chapterTitles.length - 1 ? 'Campaign complete. You earned the title Beacon Guardian.' :
+      current === 3 ? 'All four beacons are lit. You earned Canopy Keeper and unlocked the next campaign mission.' :
+      current < 3 ? 'Beacon lit! ' + levels[chapterBiome[current + 1]][0] + ' is open.' :
+      'Chapter complete. Next: ' + chapterTitles[current + 1] + '.');
+  } catch (error) {
+    if (before) active.campaignChapters = before;
+    else delete active.campaignChapters;
+    active.coins = previousCoins;
+    collection();
+    message('Could not save this chapter. ' + error.message);
+  } finally { busy = false; }
+});
+
+byId('campaignTravel').addEventListener('click', () => {
+  if (!active) return;
+  const chapter = active.campaignChapters?.length ?? 0;
+  if (chapter < chapterTitles.length) travelTo(chapterBiome[chapter]);
+});
 
 function renderTutorial() {
   const panel = byId('tutorial');
@@ -716,6 +801,7 @@ function enter(world) {
   byId('shopLink').href = '/shop.html' + worldQuery;
   byId('gardenLink').href = '/garden.html' + worldQuery;
   byId('tutorialGarden').href = '/garden.html' + worldQuery;
+  byId('campaignGarden').href = '/garden.html' + worldQuery;
   byId('tutorialShop').href = '/shop.html' + worldQuery;
   renderFood();
   selected = null;
@@ -1509,7 +1595,7 @@ function tick(now) {
     active.health -= damage;
     if (active.health <= 0) {
       Object.assign(active, camp, { health: maxHealth });
-      boss = createBoss(active.level);
+      boss = activeBoss();
       resetSprint();
       resetView();
       message('The boss sent you back to camp. Try again when ready.');
@@ -1536,6 +1622,7 @@ function tick(now) {
   const observed = sightingTarget || (target?.boss ? null : target);
   if (!busy && !practice && !room && observed && recordSighting(active, observed.kind)) {
     renderWildlife();
+    renderCampaign();
     if (sightingTarget) message('Logged ' + varieties[observed.kind][0] + ' in the wildlife journal.');
     persist().catch(error => message('Could not save your sighting. ' + error.message));
   }
@@ -1655,7 +1742,8 @@ function swingSword() {
     const power = blade.hits + (now < conquerorUntil ? 2 : Number(now < hakiUntil)) + Number(usingFruit('spark', now) && fruitEffect.awakened);
     boss.health = Math.max(0, boss.health - power);
     if (boss.health > 0) { message(boss.name + ' · ' + boss.health + ' HP left.'); return; }
-    (active.bossWins ??= []).push(active.level);
+    if (boss.campaignChapter === null) (active.bossWins ??= []).push(active.level);
+    else (active.campaignBossWins ??= []).push(boss.campaignChapter);
     const payout = Math.min(10000 - active.coins, boss.reward);
     active.coins += payout;
     saveUpdate(boss.name + ' defeated · +' + payout + ' coins and 1 skill point.');
@@ -1761,9 +1849,10 @@ byId('create').addEventListener('submit', async event => {
   event.preventDefault();
   if (busy || worlds.length >= limit) return;
   busy = true;
-  const tutorial = event.submitter?.id === 'startTutorial';
+  const campaign = event.submitter?.id === 'startCampaign';
+  const tutorial = campaign || event.submitter?.id === 'startTutorial';
   const world = {
-    id: crypto.randomUUID(), name: byId('name').value.trim() || (tutorial ? 'Training Camp' : 'Canopy Camp'),
+    id: crypto.randomUUID(), name: byId('name').value.trim() || (campaign ? 'Beacon Expedition' : tutorial ? 'Training Camp' : 'Canopy Camp'),
     ...(tutorial ? { tutorial: true } : {}),
     seed: crypto.getRandomValues(new Uint32Array(1))[0], ...camp, health: maxHealth, tamed: [], rules: 7
   };
@@ -2046,16 +2135,17 @@ byId('restCamp').addEventListener('click', () => {
 byId('level').addEventListener('change', event => {
   byId('travel').disabled = !active || Number(event.target.value) === active.level;
 });
-byId('travel').addEventListener('click', () => {
-  const level = Number(byId('level').value);
-  if (!active || busy || level > unlockedLevel(active)) return;
+function travelTo(level) {
+  if (!active || busy || !Number.isInteger(level) || level < 0 ||
+      level === active.level || level > unlockedLevel(active)) return;
   Object.assign(active, { level, ...camp });
   resetView();
   target = null;
   buildWorld();
   saveUpdate('Entered ' + levels[level][0] + '.');
   canvas.focus();
-});
+}
+byId('travel').addEventListener('click', () => travelTo(Number(byId('level').value)));
 byId('claimChallenge').addEventListener('click', () => {
   if (!active || busy || !challengeMet(active, active.level) || active.challengeRewards?.includes(active.level)) return;
   (active.challengeRewards ??= []).push(active.level);

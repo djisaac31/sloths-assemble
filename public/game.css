@@ -229,3 +229,29 @@ select { font: inherit; padding: .45rem; }
 .conqueror-trial h3 { margin: 0 0 .4rem; }
 #conquerorUse, #conquerorTouch { color: #fff; background: #754618; border-color: #dbb35f; }
 #conquerorTouch { top: 4.2rem; }
+#startCampaign { background: #684094; }
+.campaign-panel {
+  background: #e9f4e3;
+  border: 1px solid #b5d5ad;
+  border-radius: .85rem;
+  padding: clamp(.85rem, 3vw, 1.25rem);
+  margin-block: 1rem;
+}
+.campaign-panel summary { cursor: pointer; color: #234f38; font-weight: 850; }
+#campaignChapter { margin: .25rem 0; font-size: 1.45rem; color: #294d3f; }
+#campaignProgress { color: #355a47; font-weight: 700; margin-bottom: .2rem; }
+#campaignChapters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: .45rem;
+  padding: 0;
+  list-style: none;
+}
+#campaignChapters li { background: #f7fbef; border-radius: .5rem; padding: .5rem; border: 1px solid #d5e4ce; }
+#campaignChapters [aria-current] { border-color: #487758; background: #d7edcf; font-weight: 750; }
+#campaignChapters .chapter-done { background: #ffe8ac; border-color: #d9b866; }
+#campaignTasks .chapter-done { color: #356447; }
+#campaignTasks:empty { display: none; }
+.campaign-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+#campaignChapters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.6rem), 1fr)); }
+#campaignChapters li { font-size: .86rem; }

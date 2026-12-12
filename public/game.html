@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Play | Sloths Assemble</title>
-  <link rel="stylesheet" href="/game.css?v=72">
+  <link rel="stylesheet" href="/game.css?v=75">
   <link rel="stylesheet" href="/menu.css?v=63">
-  <script type="module" src="/game.js?v=73"></script>
+  <script type="module" src="/game.js?v=75"></script>
 </head>
 <body>
   <main>
@@ -33,6 +33,7 @@
         <input id="name" maxlength="32" placeholder="Canopy Camp">
         <button>Start Game</button>
         <button id="startTutorial" type="submit">Start Tutorial</button>
+        <button id="startCampaign" type="submit">Start Campaign</button>
       </form>
       <button type="button" id="startPractice">Practice Clearing</button>
       <details class="skill-panel">
@@ -72,6 +73,19 @@
         <ul id="practiceTasks"></ul>
       </div>
       <div class="adventure-only">
+      <details class="campaign-panel" open>
+        <summary>Campaign · The Canopy Beacons</summary>
+        <p id="campaignProgress"></p>
+        <h2 id="campaignChapter"></h2>
+        <p id="campaignStory"></p>
+        <ol id="campaignChapters"></ol>
+        <ul id="campaignTasks"></ul>
+        <div class="campaign-actions">
+          <button type="button" id="lightBeacon">Light this beacon</button>
+          <button type="button" id="campaignTravel" hidden>Travel to chapter</button>
+          <a id="campaignGarden" data-save-world href="/garden.html">Go to the Garden</a>
+        </div>
+      </details>
       <label for="level">Biome Portal</label> <select id="level"></select>
       <button id="travel" type="button">Travel</button>
       <p id="levelHint"></p>

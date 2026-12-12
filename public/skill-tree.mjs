@@ -24,7 +24,7 @@ export { fruits } from './fruit-powers.mjs?v=68';
 export function skillPoints(world) {
   const earned = (world.seedsFound || []).reduce((count, sites) => count + sites.length, 0) +
     world.tamed.filter(isWildId).length + (world.defeated?.length || 0) +
-    (world.campRewards?.length || 0) + (world.fruits?.length || 0) + (world.bossWins?.length || 0);
+    (world.campRewards?.length || 0) + (world.fruits?.length || 0) + (world.bossWins?.length || 0) + (world.campaignBossWins?.length || 0);
   const spent = skillBranches.flatMap(branch => branch.skills).reduce((total, skill) =>
     total + (hasSkill(world, skill.id) ? skill.cost : 0), 0);
   return earned - spent;

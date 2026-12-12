@@ -282,7 +282,10 @@ export function slothKind(world, id) {
 
 export function unlockedLevel(world) {
   const locked = portalGoals.findIndex((_, level) => !portalProgress(world, level).met);
-  return locked === -1 ? levels.length - 1 : locked;
+  const explorationLevel = locked === -1 ? levels.length - 1 : locked;
+  const campaignLevel = Array.isArray(world.campaignChapters) ?
+    Math.min(levels.length - 1, world.campaignChapters.length) : 0;
+  return Math.max(explorationLevel, campaignLevel);
 }
 
 export function slothStats(world, id) {
