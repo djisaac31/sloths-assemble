@@ -30,3 +30,45 @@
   .lobby-menu { width: 100%; }
   .lobby-menu a { flex: 1 1 6rem; }
 }
+
+/* Destination colors help players recognize the same menu across pages. */
+.lobby-menu a {
+  --nav-ink: #315645;
+  --nav-tint: #e5f4e7;
+  --nav-line: #b7d4be;
+  color: var(--nav-ink);
+  background: var(--nav-tint);
+  border-color: var(--nav-line);
+  border-radius: .75rem;
+}
+.lobby-menu a[href*="shop.html"] { --nav-ink: #773c10; --nav-tint: #ffebc5; --nav-line: #e9c27f; }
+.lobby-menu a[href*="combine.html"] { --nav-ink: #66348a; --nav-tint: #f0e2fa; --nav-line: #d7b6ec; }
+.lobby-menu a[href*="collection.html"] { --nav-ink: #234e81; --nav-tint: #e2effd; --nav-line: #afd0f3; }
+.lobby-menu a[href*="garden.html"] { --nav-ink: #2a6036; --nav-tint: #e1f3cc; --nav-line: #b8d797; }
+.lobby-menu a[href*="tab=start"] { --nav-ink: #814139; --nav-tint: #fbe0d8; --nav-line: #ecb5aa; }
+.lobby-menu a[href*="tab=continue"] { --nav-ink: #2a575e; --nav-tint: #dcf4f3; --nav-line: #a7d7d4; }
+.lobby-menu a[href*="host.html"], .lobby-menu a[href*="join.html"] { --nav-ink: #354276; --nav-tint: #e8e8fd; --nav-line: #bec2ec; }
+.lobby-menu a:hover {
+  background: var(--nav-tint);
+  border-color: var(--nav-ink);
+}
+.lobby-menu a[aria-current="page"] {
+  color: #fff;
+  background: var(--nav-ink);
+  border-color: var(--nav-ink);
+  box-shadow: none;
+}
+.lobby-menu small { color: inherit; }
+.lobby-menu a:focus-visible { outline: 3px solid #214ea1; outline-offset: 3px; }
+
+main:has(#gardenPots) .garden-plant { background: #e7f6d5; border: 1px solid #c5dfaa; }
+main:has(#gardenPots) .garden-plant:nth-child(even) { background: #fff0cf; border-color: #efcf97; }
+main:has(#gardenPots) .garden-plant:nth-child(even) .garden-icon { background: #ffdf97; }
+#gardenBag > :nth-child(3n+1) { background: #def1d2; }
+#gardenBag > :nth-child(3n+2) { background: #ffe8c8; }
+#gardenBag > :nth-child(3n) { background: #eddef8; }
+
+#menu .empty-worlds { background: #e6effc; border-color: #b6ceea; }
+#worlds .slot:nth-child(3n+1) { background: #e9f4d8; border-color: #bad69a; }
+#worlds .slot:nth-child(3n+2) { background: #fff0d4; border-color: #ebcb92; }
+#worlds .slot:nth-child(3n) { background: #f0e5fa; border-color: #dac2eb; }

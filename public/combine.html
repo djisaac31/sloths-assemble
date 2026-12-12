@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Combine | Sloths Assemble</title>
   <link rel="stylesheet" href="/game.css">
-  <link rel="stylesheet" href="/menu.css">
-  <link rel="stylesheet" href="/shop.css?v=17">
+  <link rel="stylesheet" href="/menu.css?v=63">
+  <link rel="stylesheet" href="/shop.css?v=63">
   <link rel="stylesheet" href="/battle.css?v=14">
-  <script type="module" src="/combine.js?v=36"></script>
+  <script type="module" src="/combine.js?v=63"></script>
 </head>
-<body>
+<body class="color-menu combine-menu">
   <main class="shop">
     <header>
       <strong>Sloths Assemble</strong>
@@ -25,8 +25,10 @@
       </nav>
     </header>
     <section>
-      <h1>Combine</h1>
-      <p>Save a squad for PvP, or use food from your bag to upgrade an owned sloth.</p>
+      <div class="menu-banner">
+        <h1>Combine</h1>
+        <p>Save a squad for PvP, or use food from your bag to upgrade an owned sloth.</p>
+      </div>
       <p id="combineStatus" role="status">Loading your saved worlds…</p>
       <p id="emptyCombine" hidden><a href="/game.html?tab=start&amp;v=15">Create a world to collect sloths.</a></p>
       <div id="combineContent" hidden>
@@ -34,11 +36,13 @@
           <label for="combineWorld">Saved world <select id="combineWorld"></select></label>
           <a href="/shop.html?v=19">Buy Food Packs</a>
         </div>
-        <h2>Fuse Sloth Species</h2>
-        <p>Only wild sloths can be parents. Their armour returns to your bag, and their food boosts are used up. Each recipe can be made once per world.</p>
-        <div class="shop-packs" id="fusionRecipes"></div>
+        <div class="fusion-board">
+          <h2>Fuse Sloth Species</h2>
+          <p>Only wild sloths can be parents. Their armour returns to your bag, and their food boosts are used up. Each recipe can be made once per world.</p>
+          <div class="shop-packs" id="fusionRecipes"></div>
+        </div>
         <div class="shop-layout">
-          <div>
+          <div class="squad-board">
             <h2>Combine Sloths</h2>
             <p>Pick 2–10 sloths. Each sloth can belong to one squad. Disband a squad to free its members.</p>
             <form id="squadForm">

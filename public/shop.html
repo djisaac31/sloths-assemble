@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Battle Shop | Sloths Assemble</title>
   <link rel="stylesheet" href="/game.css">
-  <link rel="stylesheet" href="/menu.css">
-  <link rel="stylesheet" href="/shop.css?v=49">
+  <link rel="stylesheet" href="/menu.css?v=63">
+  <link rel="stylesheet" href="/shop.css?v=63">
   <script type="module" src="/shop.js?v=54"></script>
 </head>
-<body>
+<body class="color-menu shop-menu">
   <main class="shop">
     <header>
       <strong>Sloths Assemble</strong>
@@ -25,8 +25,10 @@
       </nav>
     </header>
     <section>
-      <h1>Battle Shop</h1>
-      <p>Buy packs and equip armour here. Use <a href="/combine.html">Combine</a> to feed sloths and build squads.</p>
+      <div class="menu-banner">
+        <h1>Battle Shop</h1>
+        <p>Buy packs and equip armour here. Use <a href="/combine.html">Combine</a> to feed sloths and build squads.</p>
+      </div>
       <p id="shopStatus" role="status">Loading your saved worlds…</p>
       <p id="noWorlds" hidden><a href="/game.html?tab=start&amp;v=15">Create a world to earn coins and collect sloths.</a></p>
       <div id="shopContent" hidden>
@@ -35,13 +37,17 @@
           <strong id="shopCoins"></strong>
         </div>
         <div class="shop-layout">
-          <div>
-            <h2>Food Packs</h2>
-            <label for="foodStrength">Minimum taming strength</label>
-            <select id="foodStrength"><option value="0">All food packs</option></select>
-            <div class="shop-packs" id="foodPacks"></div>
-            <h2>Armour Packs</h2>
-            <div class="shop-packs" id="armourPacks"></div>
+          <div class="shop-shelves">
+            <div class="shop-shelf food-shelf">
+              <h2>Food Packs</h2>
+              <label for="foodStrength">Minimum taming strength</label>
+              <select id="foodStrength"><option value="0">All food packs</option></select>
+              <div class="shop-packs" id="foodPacks"></div>
+            </div>
+            <div class="shop-shelf armour-shelf">
+              <h2>Armour Packs</h2>
+              <div class="shop-packs" id="armourPacks"></div>
+            </div>
           </div>
           <aside class="workbench" aria-labelledby="benchTitle">
             <h2 id="benchTitle">Sloth Workbench</h2>

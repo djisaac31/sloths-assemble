@@ -84,7 +84,7 @@ function renderFusions(world, owned) {
   list.replaceChildren();
   for (const recipe of fusionRecipes) {
     const card = make('article');
-    card.className = 'pack-card';
+    card.className = 'pack-card fusion-card';
     const [name, , rarity] = varieties[recipe.kind];
     const parents = recipe.parents.map(kind => owned.find(id => isWildId(id) && slothKind(world, id) === kind));
     const already = world.tamed.includes(recipe.id);
@@ -96,8 +96,15 @@ function renderFusions(world, owned) {
         save({ type: 'fuse', recipe: recipe.id, parents });
       }
     });
-    card.append(make('strong', name + ' · ' + rarity),
-      make('p', recipe.parents.map(kind => varieties[kind][0]).join(' + ')), button);
+    const title = make('h3', name);
+    const tier = make('span', rarity);
+    tier.className = 'fusion-tier';
+    tier.dataset.rarity = rarity;
+    const pair = make('div');
+    pair.className = 'fusion-pair';
+    const [first, second] = recipe.parents.map(kind => make('span', varieties[kind][0]));
+    pair.append(first, make('b', '+'), second);
+    card.append(tier, title, pair, button);
     list.append(card);
   }
 }

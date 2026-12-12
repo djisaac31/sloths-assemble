@@ -1,20 +1,26 @@
 import { biomeGoals, challengeMet, foundSeeds, seedBalance } from './biome-goals.mjs?v=47';
 import { buildBiomeMap, findTrailShortcut, nextSeedStep } from './biome-map.mjs?v=56';
 import { campQuest, claimCampQuest, recordSighting, sightings } from './camp-progress.mjs?v=56';
-import { forestArt, shadedSloth } from './forest-art.mjs?v=57';
+import { forestArt, shadedSloth } from './forest-art.mjs?v=64.1';
+import { createForestFloor } from './forest-floor.mjs?v=64';
 import { slothPixels } from './sloth-art.mjs?v=41';
 import { api, guestKey, loadWorlds, foods, varieties, levels, slothKind, countDefeats, encounterResolved, ownsSloth, wildIds,
   slothStats, statsText, unlockedLevel, portalProgress, rollId, rollsPerBiome, spawnOdds, wildHitsToTame } from './world-data.mjs?v=49';
-import { camp, canEncounter, isSkittish, nightOnly, leaveTracks, maxHealth, runWildSloths, swordHealth, swordStrike, temperament, wildAttack } from './explore-combat.mjs?v=51';
+import { camp, canEncounter, isSkittish, nightOnly, leaveTracks, maxHealth, runWildSloths, swordHealth, swordStrike, temperament, wildAttack } from './explore-combat.mjs?v=62';
 import { challengeEffects, challengeInfo, terrainAt, terrainColors } from './biome-challenges.mjs';
 import { foodPower, minimumFoodPower, offerFood, trustNeeded } from './garden-data.mjs?v=35';
 import { campDirection, compassDirection, sprintFrame } from './explore-tools.mjs?v=48';
+
+import { createForestAudio } from './forest-audio.mjs?v=61';
 
 const byId = id => document.getElementById(id);
 const canvas = byId('view');
 const ctx = canvas.getContext('2d');
 const { width, height } = canvas;
-const horizon = height / 2;
+const screenCenter = height / 2;
+let horizon = screenCenter;
+let pitch = 0, jumpHeight = 0, jumpVelocity = 0;
+const maxPitch = .61;
 const focal = width * .75;
 const nightShade = ctx.createLinearGradient(0, 0, 0, height);
 nightShade.addColorStop(0, '#0b164cbb');
@@ -27,13 +33,15 @@ const params = new URLSearchParams(location.search);
 const mode = params.get('tab') === 'continue' ? 'continue' : 'start';
 const keys = new Set();
 const touchKeys = new Map();
-let lookPointer = null;
-const groundColors = [
-  ['#688d40', '#719845'], ['#427757', '#498661'],
-  ['#52627e', '#626d8d'], ['#a57547', '#bb8d53']
-];
+let lookPointer = null, stickPointer = null;
+const moveStick = byId('moveStick');
+let stickX = 0, stickY = 0;
+const forestFloor = createForestFloor(width, height);
 let shortcut, practice;
-let eyeHeight = .52, walkingPhase = 0, cameraSway = 0;
+let eyeHeight = .52;
+let sampleTime = 0, sampleFrames = 0, rayStep = 2;
+const fpsMeter = byId('fpsMeter');
+fpsMeter.hidden = !params.has('fps');
 const slothSurfaces = new Map();
 let user, worlds = [], active, grid, sloths, target, seedTiles;
 const biomeArt = [];
@@ -53,6 +61,60 @@ let nextTerrainHit = 0;
 let stamina = 100, exhausted = false, sprintToggle = false, nextOverlay = 0;
 const map = byId('minimap');
 const mapCtx = map.getContext('2d');
+
+const forestAudio = createForestAudio();
+const soundToggle = byId('soundToggle');
+const soundPreference = 'sloths-assemble-sound';
+let soundMuted = localStorage.getItem(soundPreference) === 'muted';
+let distanceSinceStep = 0, nextSlothSound = 0;
+
+function applySoundPreference() {
+  forestAudio.setMuted(soundMuted);
+  soundToggle.setAttribute('aria-pressed', String(soundMuted));
+  soundToggle.textContent = soundMuted ? 'Sound off' : 'Sound on';
+}
+applySoundPreference();
+
+soundToggle.addEventListener('click', () => {
+  soundMuted = !soundMuted;
+  localStorage.setItem(soundPreference, soundMuted ? 'muted' : 'on');
+  applySoundPreference();
+  if (!soundMuted) forestAudio.unlock();
+});
+
+function unlockSound(event) {
+  if (event.isTrusted && !forestAudio.ready()) forestAudio.unlock();
+}
+document.addEventListener('pointerdown', unlockSound, { passive: true });
+document.addEventListener('keydown', event => {
+  if (!event.repeat) unlockSound(event);
+});
+
+function playFootsteps(distance, terrain, crouching, sprinting) {
+  if (!forestAudio.ready() || !distance) return;
+  const stride = crouching ? .70 : sprinting ? 1.05 : .86;
+  distanceSinceStep += distance;
+  if (distanceSinceStep < stride) return;
+  distanceSinceStep %= stride;
+  const ground = terrain || ['dirt', 'moss', 'stone', 'ridge'][active.level];
+  forestAudio.step(ground, crouching ? .38 : sprinting ? 1 : .73);
+}
+
+function playWildSlothSound(now, cosine, sine) {
+  if (!forestAudio.ready() || now < nextSlothSound) return;
+  let nearest, range = 10;
+  for (const sloth of sloths) {
+    if (!canEncounter(active, sloth)) continue;
+    const distance = Math.hypot(sloth.x - active.x, sloth.y - active.y);
+    if (distance >= range) continue;
+    nearest = sloth;
+    range = distance;
+  }
+  nextSlothSound = now + (nearest ? 3800 + Math.random() * 4000 : 800);
+  if (!nearest) return;
+  const direction = (-(nearest.x - active.x) * sine + (nearest.y - active.y) * cosine) / Math.max(1, range);
+  forestAudio.sloth(direction, range, !clearPath(nearest));
+}
 
 function message(text) {
   byId('status').textContent = byId('play').hidden ? text : '';
@@ -123,6 +185,8 @@ function buildWorld() {
   byId('targetFoodLink').hidden = true;
   const [first, ...others] = wildIds(active.level);
   wildSpawns = [];
+  distanceSinceStep = 0;
+  nextSlothSound = performance.now() + 1800;
   if (practice) {
     shortcut = null;
     grid = Array.from({ length: 10 }, (_, y) => Array.from({ length: 10 }, (_, x) =>
@@ -130,11 +194,13 @@ function buildWorld() {
     sloths = [{ id: first, x: 5.2, y: 3.5, kind: slothKind(active, first), hits: 0, dummy: true }];
     seedTiles = [];
     seedRouteKey = null;
+    forestFloor.load(active.level, grid.length, true);
     buildMinimap();
     return;
   }
   const layout = buildBiomeMap(active.seed, active.level);
   grid = layout.grid;
+  forestFloor.load(active.level, grid.length, false);
   shortcut = practice ? null : findTrailShortcut(layout);
   if (shortcut && active.shortcuts?.includes(active.level)) {
     grid[shortcut.y][shortcut.x] = 0;
@@ -274,10 +340,12 @@ function renderWildlife() {
 }
 
 const practiceTasks = [
-  ['walk', 'Walk with W or the forward arrow'],
+  ['walk', 'Walk with W or the movement stick'],
+  ['look', 'Look up or down with the arrow keys or by dragging the view'],
+  ['jump', 'Jump with Space or the Jump button'],
   ['crouch', 'Crouch with Shift or the Crouch button'],
   ['sprint', 'Hold E or tap Sprint, then move'],
-  ['sword', 'Aim at the training dummy and swing']
+  ['sword', 'Aim at the training dummy and attack']
 ];
 
 function updatePractice(task) {
@@ -379,8 +447,10 @@ function enter(world) {
   lastSwing = -Infinity;
   nextTerrainHit = 0;
   resetSprint();
+  resetView();
   eyeHeight = .52;
-  walkingPhase = cameraSway = 0;
+  sampleTime = sampleFrames = 0;
+  rayStep = 2;
   crouched = false;
   byId('crouchToggle').setAttribute('aria-pressed', 'false');
   nextOverlay = 0;
@@ -593,7 +663,10 @@ function drawSloth(sprite, depths, now) {
   }
   const image = slothSurfaces.get(key);
   const left = sprite.screen - scale * .36;
-  const top = horizon + scale * (eyeHeight - .75) + stride;
+  const elevation = sprite.sloth.elevation || 0;
+  const climbing = ['up', 'down'].includes(sprite.sloth.climb?.phase);
+  const reach = climbing ? Math.sin(now / 125) * scale * .014 : 0;
+  const top = horizon + scale * (eyeHeight - .75 - elevation) + stride + reach;
   const size = scale * .72;
   const start = Math.max(0, Math.floor(left));
   const end = Math.min(width, Math.ceil(left + size));
@@ -603,7 +676,7 @@ function drawSloth(sprite, depths, now) {
     if (sprite.distance >= depths[column]) continue;
     const u = (column + .5 - left) / size;
     const shadow = Math.max(0, 1 - ((u - .5) * 2) ** 2);
-    ctx.globalAlpha = shadow * fog * .42;
+    ctx.globalAlpha = shadow * fog * .42 / (1 + elevation * 3);
     ctx.fillStyle = '#14231c';
     ctx.fillRect(column, floor - scale * .025 * shadow, 1, scale * .05 * shadow);
     ctx.globalAlpha = fog;
@@ -665,8 +738,13 @@ function drawForestFloor(cosine, sine) {
     const floor = horizon + eyeHeight * scale;
     ctx.save();
     ctx.beginPath();
-    for (let x = Math.max(0, Math.floor(screen - scale * .25)); x < Math.min(width, screen + scale * .25); x++) {
-      if (depth < depths[x]) ctx.rect(x, 0, 1, height);
+    const left = Math.max(0, Math.floor(screen - scale * .25));
+    const right = Math.min(width, Math.ceil(screen + scale * .25));
+    let span = left;
+    for (let x = left; x <= right; x++) {
+      if (x < right && depth < depths[x]) continue;
+      if (x > span) ctx.rect(span, 0, x - span, height);
+      span = x + 1;
     }
     ctx.clip();
     ctx.globalAlpha = 1 - depth * .045;
@@ -706,37 +784,42 @@ function drawForestFloor(cosine, sine) {
   }
 }
 
+function drawSky(art, cosine, sine) {
+  ctx.fillStyle = active.night ? art.nightTop : art.skyTop;
+  ctx.fillRect(0, 0, width, horizon);
+  ctx.drawImage(active.night ? art.nightSky : art.sky, 0, horizon - screenCenter);
+  if (active.night) ctx.drawImage(art.stars, 0, horizon - art.stars.height - 18);
+  const bearing = active.night ? -.28 : .38;
+  const skyX = Math.cos(bearing), skyY = Math.sin(bearing);
+  const forward = skyX * cosine + skyY * sine;
+  if (forward <= .1) return;
+  const x = width / 2 + (skyY * cosine - skyX * sine) * focal / forward;
+  const y = horizon - focal * .29 / forward;
+  const image = active.night ? art.moon : art.sun;
+  ctx.drawImage(image, x - image.width / 2, y - image.height / 2);
+}
+
 function draw(now) {
-  const ground = groundColors[active.level];
-  const art = biomeArt[active.level] ??= forestArt(active.level, width, horizon);
-  ctx.drawImage(art.sky, 0, 0);
+  const art = biomeArt[active.level] ??= forestArt(active.level, width, screenCenter);
   const c = Math.cos(active.angle), s = Math.sin(active.angle);
-  for (let row = horizon; row < height; row += 2) {
-    const depth = focal * eyeHeight / Math.max(1, row - horizon);
-    const step = depth / focal;
-    const left = -width / 2 * step;
-    let worldX = active.x + depth * c - s * left;
-    let worldY = active.y + depth * s + c * left;
-    const floorStep = row < horizon + 16 ? 8 : 4;
-    for (let col = 0; col < width; col += floorStep) {
-      const x = Math.floor(worldX), y = Math.floor(worldY);
-      const terrain = practice ? null : terrainColors[terrainAt(active.level, x, y, now)];
-      const detail = depth < 8 && ((Math.floor(worldX * 11) * 17 ^ Math.floor(worldY * 11) * 31) & 31) === 0;
-      ctx.fillStyle = terrain || (detail ? art.groundDetail : ground[(x * 13 ^ y * 7 ^ (x >> 1)) & 1]);
-      ctx.fillRect(col, row, floorStep, 2);
-      worldX -= s * step * floorStep;
-      worldY += c * step * floorStep;
-    }
-  }
+  drawSky(art, c, s);
+  forestFloor.draw(ctx, active, c, s, focal, eyeHeight, horizon, now);
+  ctx.save();
+  ctx.translate(0, horizon - screenCenter);
   ctx.fillStyle = art.floorMist;
-  ctx.fillRect(0, horizon, width, horizon);
+  ctx.fillRect(0, screenCenter, width, height);
+  ctx.restore();
   ctx.imageSmoothingEnabled = false;
-  for (let col = 0; col < width; col++) {
+  for (let col = 0; col < width; col += rayStep) {
     const offset = (col - width / 2) / focal;
     const hit = ray(c - s * offset, s + c * offset);
     depths[col] = hit.distance;
+    if (rayStep === 2) depths[col + 1] = hit.distance;
     const scale = focal / hit.distance;
-    const texel = Math.floor(hit.u * art.tileSize);
+    const light = Math.round(hit.light * (art.lightingSteps - 1));
+    const haze = Math.round(Math.min(1, Math.max(0, (hit.distance - 2) * .043)) * (art.hazeSteps - 1));
+    const texel = Math.floor(hit.u * art.tileSize) + light * art.tileSize;
+    const textureRow = haze * art.tileSize;
     const isTree = hit.material === 1;
     const bottom = horizon + scale * eyeHeight;
     const variation = ((hit.x * 17 + hit.y * 11) & 7) / 7;
@@ -746,19 +829,11 @@ function draw(now) {
     const wall = isTree ? art.bark : art.stone;
     const crown = top - scale * (.12 + hit.curve * .48);
     const foliageHeight = scale * (.45 + hit.curve * .7);
-    ctx.drawImage(wall, texel, 0, 1, art.tileSize, col, top, 1, scale * wallHeight);
-    if (isTree) ctx.drawImage(art.leaves, texel, 0, 1, art.tileSize, col, crown, 1, foliageHeight);
-    const shadeTop = isTree ? crown : top;
-    ctx.globalAlpha = (1 - hit.light) * .54;
-    ctx.fillStyle = '#171d2b';
-    ctx.fillRect(col, shadeTop, 1, bottom - shadeTop);
-    ctx.globalAlpha = Math.min(.83, Math.max(0, (hit.distance - 2) * .036));
-    ctx.fillStyle = art.fog;
-    ctx.fillRect(col, shadeTop, 1, bottom - shadeTop);
-    ctx.globalAlpha = 1;
+    ctx.drawImage(wall, texel, textureRow, 1, art.tileSize, col, top, rayStep, scale * wallHeight);
+    if (isTree) ctx.drawImage(art.leaves, texel, textureRow, 1, art.tileSize, col, crown, rayStep, foliageHeight);
     if (shortcut?.x === hit.x && shortcut.y === hit.y) {
       ctx.fillStyle = '#50f1cd';
-      ctx.fillRect(col, bottom - scale * .67, 1, scale * .09);
+      ctx.fillRect(col, bottom - scale * .67, rayStep, scale * .09);
     }
   }
 
@@ -778,6 +853,7 @@ function draw(now) {
     }
   }
   target = null;
+  let visibleClimber = null;
   const sprites = [];
   for (const sloth of sloths) {
     if (!canEncounter(active, sloth)) continue;
@@ -789,9 +865,20 @@ function draw(now) {
   sprites.sort((a, b) => b.distance - a.distance);
   for (const sprite of sprites) {
     drawSloth(sprite, depths, now);
-    if (sprite.distance <= 2.5 && sprite.distance < depths[width / 2] &&
+    const mid = Math.round(sprite.screen);
+    if (sprite.sloth.elevation > .15 && sprite.distance < 10 && mid >= 0 && mid < width &&
+        sprite.distance < depths[mid]) visibleClimber = sprite.sloth;
+    const projectedHead = horizon + focal / sprite.distance * (eyeHeight - .75);
+    const projectedFeet = horizon + focal / sprite.distance * eyeHeight;
+    if (!(sprite.sloth.elevation > .08) && screenCenter >= projectedHead && screenCenter <= projectedFeet &&
+        sprite.distance <= 2.5 && sprite.distance < depths[width / 2] &&
         Math.abs(sprite.screen - width / 2) < focal * .31 / sprite.distance) target = sprite.sloth;
   }
+  const climbHint = visibleClimber
+    ? varieties[visibleClimber.kind][0] + (visibleClimber.climb?.phase === 'rest' ? ' is resting in a tree.' : ' is climbing a tree.')
+    : '';
+  const climbStatus = byId('climbStatus');
+  if (climbStatus.textContent !== climbHint) climbStatus.textContent = climbHint;
   seedTiles.forEach(([x, y], index) => {
     if (active.seedsFound?.[active.level]?.includes(index)) return;
     const dx = x + .5 - active.x, dy = y + .5 - active.y;
@@ -814,7 +901,7 @@ function draw(now) {
   drawTaming(now);
   const swing = Math.max(0, 1 - (now - lastSwing) / 260);
   ctx.save();
-  ctx.translate(width * .86 + Math.sin(walkingPhase) * cameraSway, height + 5 + Math.cos(walkingPhase * 2) * cameraSway * .35);
+  ctx.translate(width * .86, height + 5);
   ctx.rotate(-.53 - swing * .8);
   const steel = ctx.createLinearGradient(-7, 0, 7, 0);
   steel.addColorStop(0, '#506a82');
@@ -840,8 +927,8 @@ function draw(now) {
   for (let y = -15; y < 5; y += 5) ctx.fillRect(-4, y, 8, 2);
   ctx.restore();
   ctx.fillStyle = target ? '#ffdc69' : '#fff';
-  ctx.fillRect(width / 2 - 7, horizon - 1, 14, 2);
-  ctx.fillRect(width / 2 - 1, horizon - 7, 2, 14);
+  ctx.fillRect(width / 2 - 7, screenCenter - 1, 14, 2);
+  ctx.fillRect(width / 2 - 1, screenCenter - 7, 2, 14);
   if (target) {
     ctx.font = 'bold 15px system-ui';
     ctx.textAlign = 'center';
@@ -867,11 +954,24 @@ function isCrouching() {
 function tick(now) {
   const dt = last ? Math.min((now - last) / 1000, .05) : 0;
   last = now;
+  sampleTime ||= now;
+  const sampleDuration = now - sampleTime;
+  if (sampleDuration >= 2000) {
+    const fps = Math.round(sampleFrames * 1000 / sampleDuration);
+    if (!fpsMeter.hidden) fpsMeter.textContent = fps + ' FPS';
+    // Use finer sampling when the display has extra frame budget.
+    if (fps < 55) rayStep = 2;
+    if (fps >= 70) rayStep = 1;
+    sampleTime = now;
+    sampleFrames = 0;
+  }
+  sampleFrames++;
   const held = code => keys.has(code) || touchKeys.has(code);
   const axis = (plus, minus) => Number(held(plus)) - Number(held(minus));
   active.angle += axis('ArrowRight', 'ArrowLeft') * dt * 2.1;
-  const forward = axis('KeyW', 'KeyS') + axis('ArrowUp', 'ArrowDown');
-  const strafe = axis('KeyD', 'KeyA');
+  lookVertically(axis('ArrowUp', 'ArrowDown') * dt * 1.15);
+  const forward = Math.max(-1, Math.min(1, axis('KeyW', 'KeyS') - stickY));
+  const strafe = Math.max(-1, Math.min(1, axis('KeyD', 'KeyA') + stickX));
   const c = Math.cos(active.angle), s = Math.sin(active.angle);
   const challenge = practice ? { speed: 1 } : challengeEffects(active.level, active.x, active.y, now);
   const sneaking = isCrouching();
@@ -880,16 +980,21 @@ function tick(now) {
   stamina = sprint.stamina;
   exhausted = sprint.exhausted;
   const speed = dt * (sneaking ? 1.65 : sprint.sprinting ? 5.1 : 3.2) * challenge.speed / Math.max(1, Math.hypot(forward, strafe));
-  const previousX = active.x, previousY = active.y;
+  const beforeX = active.x, beforeY = active.y;
   move((c * forward - s * strafe) * speed, (s * forward + c * strafe) * speed);
-  const distanceMoved = Math.hypot(active.x - previousX, active.y - previousY);
-  walkingPhase = (walkingPhase + distanceMoved * 6) % (Math.PI * 2);
-  const ease = Math.min(1, dt * 13);
-  cameraSway += ((distanceMoved > .001 ? (sprint.sprinting ? 4 : 2) : 0) - cameraSway) * ease;
+  if (!busy) playFootsteps(Math.hypot(active.x - beforeX, active.y - beforeY),
+    challenge.terrain, sneaking, sprint.sprinting);
   const heightGoal = sneaking ? .37 : .52;
-  eyeHeight += (heightGoal + Math.sin(walkingPhase * 2) * cameraSway * .003 - eyeHeight) * ease;
+  const groundedCamera = eyeHeight - jumpHeight;
+  if (dt && (jumpVelocity || jumpHeight)) {
+    jumpHeight = Math.max(0, jumpHeight + jumpVelocity * dt - 4.9 * dt * dt);
+    jumpVelocity = jumpHeight > 0 ? jumpVelocity - 9.8 * dt : 0;
+  }
+  eyeHeight = groundedCamera + jumpHeight + (heightGoal - groundedCamera) * (1 - Math.exp(-dt * 13));
   if (practice) {
     if (forward) updatePractice('walk');
+    if (Math.abs(pitch) >= .12) updatePractice('look');
+    if (jumpHeight > .14) updatePractice('jump');
     if (sneaking) updatePractice('crouch');
     if (sprint.sprinting) updatePractice('sprint');
   }
@@ -898,7 +1003,7 @@ function tick(now) {
     nextTerrainHit = now + 1100;
     active.health -= challenge.damage;
     const knockout = active.health <= 0;
-    if (knockout) { Object.assign(active, camp, { health: maxHealth }); resetSprint(); }
+    if (knockout) { Object.assign(active, camp, { health: maxHealth }); resetSprint(); resetView(); }
     hurtUntil = now + 180;
     renderHealth();
     message(knockout ? 'You returned to camp. Your collection is safe.' : 'Terrain damage · ' + challenge.damage + ' HP.');
@@ -907,10 +1012,11 @@ function tick(now) {
   if (!busy && !practice) autoWildSpawn(now);
   if (!busy && !practice) collectSeed();
   if (!busy && !practice) runWildSloths(active, sloths, now, dt, cell, clearPath, sneaking);
+  if (!busy && !practice) playWildSlothSound(now, c, s);
   leaveTracks(active, sloths, now);
   const hit = busy || practice ? null : wildAttack(active, sloths, now, clearPath);
   if (hit) {
-    if (hit.respawned) resetSprint();
+    if (hit.respawned) { resetSprint(); resetView(); }
     hurtUntil = now + 180;
     renderHealth();
     message(hit.respawned ? 'You were knocked out and returned to camp. Your collection is safe.' :
@@ -926,10 +1032,10 @@ function tick(now) {
     renderWildlife();
     persist().catch(error => message('Could not save your sighting. ' + error.message));
   }
-  const sword = byId('sword');
   const cooling = now - lastSwing < 420;
-  if (sword.disabled !== cooling) sword.disabled = cooling;
-  if (sword.classList.contains('recharging') !== cooling) sword.classList.toggle('recharging', cooling);
+  for (const sword of attackButtons) {
+    if (sword.disabled !== cooling) sword.disabled = cooling;
+  }
   renderExploreTools(now);
   if (now < hurtUntil) {
     ctx.fillStyle = '#b4202755';
@@ -1060,11 +1166,73 @@ for (const link of document.querySelectorAll('[data-save-world]')) {
   });
 }
 
+function lookVertically(delta) {
+  pitch = Math.max(-maxPitch, Math.min(maxPitch, pitch + delta));
+  horizon = Math.round(screenCenter + Math.tan(pitch) * screenCenter);
+}
+
+function resetView() {
+  eyeHeight -= jumpHeight;
+  pitch = jumpHeight = jumpVelocity = 0;
+  horizon = screenCenter;
+}
+
+function jump() {
+  if (active && !busy && !jumpHeight && !jumpVelocity) jumpVelocity = 3.2;
+}
+
+for (const id of ['jump', 'touchJump']) {
+  byId(id).addEventListener('click', () => {
+    jump();
+    canvas.focus({ preventScroll: true });
+  });
+}
+byId('touchAttack').addEventListener('click', swingSword);
+byId('touchOffer').addEventListener('click', tame);
+const attackButtons = [byId('sword'), byId('touchAttack')];
+
+function resetStick() {
+  stickPointer = null;
+  stickX = stickY = 0;
+  moveStick.style.setProperty('--stick-x', '0px');
+  moveStick.style.setProperty('--stick-y', '0px');
+}
+
+function moveStickTo(event) {
+  const box = moveStick.getBoundingClientRect();
+  const travel = box.width * .32;
+  const x = (event.clientX - box.left - box.width / 2) / travel;
+  const y = (event.clientY - box.top - box.height / 2) / travel;
+  const distance = Math.hypot(x, y);
+  const magnitude = Math.min(1, Math.max(0, (distance - .12) / .88));
+  stickX = distance ? x / distance * magnitude : 0;
+  stickY = distance ? y / distance * magnitude : 0;
+  moveStick.style.setProperty('--stick-x', stickX * travel + 'px');
+  moveStick.style.setProperty('--stick-y', stickY * travel + 'px');
+}
+
+moveStick.addEventListener('pointerdown', event => {
+  if (!active || stickPointer !== null || event.button !== 0) return;
+  moveStick.setPointerCapture(event.pointerId);
+  stickPointer = event.pointerId;
+  moveStickTo(event);
+});
+moveStick.addEventListener('pointermove', event => {
+  if (event.pointerId === stickPointer) moveStickTo(event);
+});
+for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  moveStick.addEventListener(name, event => {
+    if (event.pointerId === stickPointer) resetStick();
+  });
+}
+
+
 document.addEventListener('keydown', event => {
   if (!active || byId('play').hidden || ['SELECT', 'INPUT'].includes(document.activeElement?.tagName) || (event.code === 'Space' && document.activeElement?.tagName === 'BUTTON')) return;
-  if (!/^(Key[WASDE]|Arrow(Left|Right|Up|Down)|Shift(Left|Right)|Space|KeyF)$/.test(event.code)) return;
+  if (!/^(Key[WASDE]|Arrow(Left|Right|Up|Down)|Shift(Left|Right)|Space|KeyF|KeyQ)$/.test(event.code)) return;
   event.preventDefault();
-  if (event.code === 'Space' && !event.repeat) tame();
+  if (event.code === 'Space' && !event.repeat) jump();
+  if (event.code === 'KeyQ' && !event.repeat) tame();
   if (event.code === 'KeyF' && !event.repeat) swingSword();
   keys.add(event.code);
 });
@@ -1073,6 +1241,7 @@ function resetInput() {
   keys.clear();
   touchKeys.clear();
   lookPointer = null;
+  resetStick();
 }
 window.addEventListener('blur', resetInput);
 document.addEventListener('visibilitychange', () => {
@@ -1081,12 +1250,14 @@ document.addEventListener('visibilitychange', () => {
 canvas.addEventListener('pointerdown', event => {
   if (event.pointerType === 'mouse' || !active || lookPointer) return;
   canvas.setPointerCapture(event.pointerId);
-  lookPointer = { id: event.pointerId, x: event.clientX };
+  lookPointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
 });
 canvas.addEventListener('pointermove', event => {
   if (!active || lookPointer?.id !== event.pointerId) return;
   active.angle -= (event.clientX - lookPointer.x) * .007;
+  lookVertically((event.clientY - lookPointer.y) * .006);
   lookPointer.x = event.clientX;
+  lookPointer.y = event.clientY;
 });
 for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
   canvas.addEventListener(name, event => {
@@ -1094,21 +1265,24 @@ for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
   });
 }
 canvas.addEventListener('click', event => {
-  if (event.pointerType === 'touch' || event.pointerType === 'pen' ||
+  if (event.button !== 0 || event.pointerType === 'touch' || event.pointerType === 'pen' ||
       event.sourceCapabilities?.firesTouchEvents) return;
   swingSword();
   if (document.pointerLockElement !== canvas) {
-    canvas.requestPointerLock?.()?.catch(() => message('Use the arrow keys to turn.'));
+    canvas.requestPointerLock?.()?.catch(() => {});
   }
 });
 canvas.addEventListener('contextmenu', event => {
   event.preventDefault();
   if (event.pointerType === 'touch' || event.pointerType === 'pen' ||
       event.sourceCapabilities?.firesTouchEvents) return;
-  swingSword();
+  tame();
 });
 document.addEventListener('mousemove', event => {
-  if (active && document.pointerLockElement === canvas) active.angle += event.movementX * .003;
+  if (active && document.pointerLockElement === canvas) {
+    active.angle += event.movementX * .003;
+    lookVertically(-event.movementY * .003);
+  }
 });
 byId('matchFood').addEventListener('click', () => {
   if (!active || !target || !canEncounter(active, target)) {
@@ -1177,6 +1351,7 @@ byId('campReturn').addEventListener('click', () => {
     return;
   }
   Object.assign(active, camp);
+  resetView();
   target = null;
   saveUpdate('Returned to camp.');
   canvas.focus();
@@ -1203,7 +1378,8 @@ byId('level').addEventListener('change', event => {
 byId('travel').addEventListener('click', () => {
   const level = Number(byId('level').value);
   if (!active || busy || level > unlockedLevel(active)) return;
-  Object.assign(active, { level, x: 3.5, y: 3.5, angle: 0 });
+  Object.assign(active, { level, ...camp });
+  resetView();
   target = null;
   buildWorld();
   saveUpdate('Entered ' + levels[level][0] + '.');

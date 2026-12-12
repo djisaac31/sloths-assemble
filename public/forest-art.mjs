@@ -28,17 +28,15 @@ export function forestArt(level, width, height) {
   gradient.addColorStop(1, theme.sky[1]);
   sky.fillStyle = gradient;
   sky.fillRect(0, 0, width, height);
-  const sunX = width * .81;
-  const sunY = height * .32;
-  const glow = sky.createRadialGradient(sunX, sunY, 8, sunX, sunY, 65);
-  glow.addColorStop(0, theme.sun);
-  glow.addColorStop(1, theme.sun + '00');
-  sky.fillStyle = glow;
-  sky.fillRect(sunX - 65, sunY - 65, 130, 130);
-  sky.fillStyle = theme.sun;
-  sky.beginPath();
-  sky.arc(sunX, sunY, 15, 0, Math.PI * 2);
-  sky.fill();
+  const sun = celestialDisc(theme.sun, false);
+  const moon = celestialDisc('#eef1ff', true);
+  const stars = surface(width, height + 160);
+  for (let i = 0; i < 100; i++) {
+    stars.fillStyle = i % 4 ? '#def0ffc0' : '#f8ebce';
+    stars.globalAlpha = .3 + random() * .6;
+    const size = i % 11 ? 1 : 2;
+    stars.fillRect(random() * width, random() * stars.canvas.height, size, size);
+  }
   if (level === 2) {
     for (let i = 0; i < 75; i++) {
       sky.globalAlpha = .25 + random() * .6;
@@ -68,17 +66,47 @@ export function forestArt(level, width, height) {
     sky.fill();
   }
 
+  const nightTop = '#253359';
+  const nightSky = surface(width, height);
+  nightSky.drawImage(sky.canvas, 0, 0);
+  const nightTint = nightSky.createLinearGradient(0, 0, 0, height);
+  nightTint.addColorStop(0, nightTop);
+  nightTint.addColorStop(.82, '#33476ac4');
+  nightTint.addColorStop(1, '#475574ad');
+  nightSky.fillStyle = nightTint;
+  nightSky.fillRect(0, 0, width, height);
+
   const mist = surface(width, height * 2).createLinearGradient(0, height, 0, height * 2);
   mist.addColorStop(0, theme.ridge[0] + 'e8');
   mist.addColorStop(.18, theme.ridge[0] + '70');
   mist.addColorStop(.67, theme.ridge[0] + '00');
 
-  const tileSize = 64;
+  const tileSize = 128;
   const texture = (color, mode) => {
     const tile = surface(tileSize, tileSize);
     tile.fillStyle = color;
     tile.fillRect(0, 0, tileSize, tileSize);
-    for (let i = 0; i < 210; i++) {
+    if (mode === 'bark') {
+      for (let i = 0; i < 75; i++) {
+        const x = random() * tileSize, y = random() * tileSize;
+        const length = 11 + random() * 58;
+        const bend = random() * 7 - 3.5;
+        const groove = offset => {
+          tile.beginPath();
+          tile.moveTo(x + offset, y);
+          tile.bezierCurveTo(x + bend + offset, y + length * .35,
+            x - bend + offset, y + length * .7, x + offset, y + length);
+          tile.stroke();
+        };
+        tile.lineWidth = .7 + random() * 1.8;
+        tile.strokeStyle = '#1817139c';
+        groove(0);
+        tile.lineWidth = .6;
+        tile.strokeStyle = '#e9c28d58';
+        groove(1.7);
+      }
+    }
+    for (let i = 0; i < 410; i++) {
       const x = random() * tileSize, y = random() * tileSize;
       tile.fillStyle = i % 3 ? '#141d2632' : '#ffe5ae35';
       if (mode === 'leaf') {
@@ -91,6 +119,16 @@ export function forestArt(level, width, height) {
           mode === 'bark' ? 5 + random() * 22 : 1 + random() * 4);
       }
     }
+    if (mode === 'bark') {
+      for (let i = 0; i < 180; i++) {
+        const x = random() * tileSize, y = random() * tileSize;
+        if (Math.sin(x * .1 + y * .065) + Math.cos(x * .04 - y * .12) < .7) continue;
+        tile.fillStyle = i % 3 ? '#47583d8c' : '#9b9b6254';
+        tile.beginPath();
+        tile.ellipse(x, y, 1 + random() * 3, 2 + random() * 5, .15, 0, Math.PI * 2);
+        tile.fill();
+      }
+    }
     const relief = tile.createLinearGradient(0, 0, 0, tileSize);
     relief.addColorStop(0, '#fff2c43b');
     relief.addColorStop(.54, '#17282e00');
@@ -99,8 +137,56 @@ export function forestArt(level, width, height) {
     tile.fillRect(0, 0, tileSize, tileSize);
     return tile.canvas;
   };
-  return { sky: sky.canvas, bark: texture(theme.bark, 'bark'), stone: texture(theme.stone, 'stone'),
-    leaves: texture(theme.leaf, 'leaf'), tileSize, groundDetail: theme.detail, fog: theme.ridge[0], floorMist: mist };
+  // Precompute lighting and distance haze for wall columns, which are drawn every frame.
+  const lightingSteps = 5;
+  const hazeSteps = 5;
+  const litTexture = (color, mode) => {
+    const source = texture(color, mode);
+    const atlas = surface(tileSize * lightingSteps, tileSize * hazeSteps);
+    for (let haze = 0; haze < hazeSteps; haze++) {
+      for (let light = 0; light < lightingSteps; light++) {
+        const x = light * tileSize, y = haze * tileSize;
+        atlas.globalAlpha = 1;
+        atlas.drawImage(source, x, y);
+        atlas.fillStyle = '#171d2b';
+        atlas.globalAlpha = .54 * (1 - light / (lightingSteps - 1));
+        atlas.fillRect(x, y, tileSize, tileSize);
+        atlas.fillStyle = theme.ridge[0];
+        atlas.globalAlpha = .83 * haze / (hazeSteps - 1);
+        atlas.fillRect(x, y, tileSize, tileSize);
+      }
+    }
+    return atlas.canvas;
+  };
+  return {
+    sky: sky.canvas, skyTop: theme.sky[0], nightSky: nightSky.canvas, nightTop, sun, moon, stars: stars.canvas, bark: litTexture(theme.bark, 'bark'), stone: litTexture(theme.stone, 'stone'),
+    leaves: litTexture(theme.leaf, 'leaf'), tileSize, floorMist: mist, lightingSteps, hazeSteps
+  };
+}
+
+function celestialDisc(color, isMoon) {
+  const size = 128;
+  const disc = surface(size, size);
+  const center = size / 2;
+  const radius = isMoon ? 14 : 16;
+  const glow = disc.createRadialGradient(center, center, radius, center, center, center);
+  glow.addColorStop(0, color + (isMoon ? '68' : 'bd'));
+  glow.addColorStop(1, color + '00');
+  disc.fillStyle = glow;
+  disc.fillRect(0, 0, size, size);
+  disc.fillStyle = color;
+  disc.beginPath();
+  disc.arc(center, center, radius, 0, Math.PI * 2);
+  disc.fill();
+  if (isMoon) {
+    for (const [x, y, radius] of [[-5, -4, 4], [4, 6, 3], [6, -7, 2], [-3, 7, 2]]) {
+      disc.fillStyle = '#7d91b96e';
+      disc.beginPath();
+      disc.arc(center + x, center + y, radius, 0, Math.PI * 2);
+      disc.fill();
+    }
+  }
+  return disc.canvas;
 }
 
 export function shadedSloth(pixels) {

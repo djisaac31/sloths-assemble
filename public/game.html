@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Play | Sloths Assemble</title>
-  <link rel="stylesheet" href="/game.css?v=56">
-  <link rel="stylesheet" href="/menu.css">
-  <script type="module" src="/game.js?v=58"></script>
+  <link rel="stylesheet" href="/game.css?v=65">
+  <link rel="stylesheet" href="/menu.css?v=63">
+  <script type="module" src="/game.js?v=65.1"></script>
 </head>
 <body>
   <main>
@@ -79,6 +79,8 @@
           <strong class="adventure-only" id="trailStatus"></strong>
           <strong id="waypointCompass"></strong></div>
         <strong id="timeOfDay">Day</strong>
+        <small id="fpsMeter" hidden></small>
+        <button id="soundToggle" type="button" aria-pressed="false" aria-label="Mute forest sounds">Sound on</button>
         <button id="crouchToggle" type="button" aria-pressed="false">Crouch</button>
         <button id="lanternToggle" type="button" aria-pressed="true" hidden>Lantern</button>
         <button id="sprintToggle" type="button" aria-pressed="false">Sprint</button>
@@ -91,24 +93,32 @@
       <div class="explore-view">
         <canvas id="view" width="640" height="360" tabindex="0" aria-label="First-person forest view"></canvas>
         <canvas id="minimap" width="144" height="144" aria-label="Minimap. Tap a clear tile to set a waypoint."></canvas>
+        <div class="touch-hud">
+          <div id="moveStick" class="move-stick" aria-hidden="true"><span></span></div>
+          <div class="touch-actions">
+            <button type="button" id="touchJump" aria-label="Jump"><span aria-hidden="true">↑</span>Jump</button>
+            <button type="button" id="touchAttack" aria-label="Attack"><span aria-hidden="true">⚔</span>Attack</button>
+            <button class="adventure-only" type="button" id="touchOffer" aria-label="Offer food"><span aria-hidden="true">✦</span>Offer</button>
+          </div>
+        </div>
       </div>
       <div class="controls">
-        <button type="button" data-key="ArrowLeft" aria-label="Turn left">↶</button>
-        <button type="button" data-key="KeyW" aria-label="Walk forward">↑</button>
-        <button type="button" data-key="KeyS" aria-label="Walk backwards">↓</button>
-        <button type="button" data-key="ArrowRight" aria-label="Turn right">↷</button>
-        <button type="button" class="touch-help" data-key="KeyA" aria-label="Step left">←</button>
-        <button type="button" class="touch-help" data-key="KeyD" aria-label="Step right">→</button>
+        <button type="button" class="desktop-help" data-key="ArrowLeft" aria-label="Turn left">↶</button>
+        <button type="button" class="desktop-help" data-key="KeyW" aria-label="Walk forward">↑</button>
+        <button type="button" class="desktop-help" data-key="KeyS" aria-label="Walk backwards">↓</button>
+        <button type="button" class="desktop-help" data-key="ArrowRight" aria-label="Turn right">↷</button>
+        <button type="button" class="desktop-help" id="jump">Jump</button>
         <label class="adventure-only" for="tameFood">Taming food</label> <select class="adventure-only" id="tameFood"></select>
         <button class="adventure-only" type="button" id="matchFood">Match Food</button>
-        <button class="adventure-only" type="button" id="tame">Offer Food</button>
-        <button type="button" id="sword">Swing Sword</button>
+        <button class="adventure-only desktop-help" type="button" id="tame">Offer Food</button>
+        <button type="button" id="sword" class="desktop-help">Swing Sword</button>
       </div>
       <p id="gameStatus" role="status"></p>
+      <p class="adventure-only" id="climbStatus" aria-live="polite"></p>
       </div>
       <div class="adventure-only">
-      <p class="touch-help">Hold the arrow buttons to move or turn. Drag across the forest to look around. Get close to a sloth, select food, and tap Offer Food to tame it. Use Crouch to approach skittish sloths. Tap Swing Sword to defeat a sloth for coins.</p>
-      <p class="desktop-help">WASD to move, hold Shift to crouch, hold E to sprint, and Space to offer the selected food when you are close to a wild sloth. Press F, left-click, or right-click the view to swing your sword and earn coins from defeats. Rarer sloths require stronger food. Aim at a sloth to see its minimum. Left-click also locks the mouse for looking. Use Escape to release it, or turn with the arrow keys. On the map, the yellow square marks camp.</p>
+      <p class="touch-help">Use the left stick to move and drag the forest view to look around. Tap Jump, Attack, or Offer. Select food before offering it to a nearby sloth. Use Crouch to approach skittish sloths.</p>
+      <p class="desktop-help">Use WASD to move, Space to jump, Shift to crouch, and E to sprint. Right-click or press Q to offer food to a nearby wild sloth. Left-click or press F to attack. Rarer sloths require stronger food. Aim at a sloth to see its minimum. Left-click also locks the mouse for looking. Use Escape to release it, or use the arrow keys to look around, up, and down. On the map, the yellow square marks camp.</p>
       <button id="campReturn" type="button">Return to camp</button>
       <button id="restCamp" type="button">Rest until nightfall or sunrise</button>
       <p><strong id="coins"></strong></p>

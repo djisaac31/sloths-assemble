@@ -55,3 +55,161 @@
 
 .pack-wrapper[data-theme="orchard"] { --light: #d7dd79; --dark: #6b8540; }
 .pack-wrapper[data-theme="moon"] { --light: #b6b5ee; --dark: #4a4788; }
+
+.color-menu {
+  --surface: #fffcf4;
+  --accent: #934715;
+  --line: #e9c9a0;
+  background: linear-gradient(155deg, #ffe7c7, #f8edc9 52%, #dcefd3);
+  min-height: 100vh;
+}
+.combine-menu {
+  --surface: #fffbff;
+  --accent: #692f98;
+  --line: #d9c0eb;
+  background: linear-gradient(155deg, #eddbf9, #f8e2f1 52%, #dceafb);
+}
+.color-menu main { max-width: 78rem; }
+.color-menu main > header,
+.color-menu main > section { background: var(--surface); border-color: var(--line); }
+.menu-banner {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(1.25rem, 3.5vw, 2.7rem);
+  border-radius: 1.15rem;
+  color: #fff;
+  background: linear-gradient(118deg, #873b13, #aa4a1b 55%, #a84331);
+}
+.combine-menu .menu-banner { background: linear-gradient(115deg, #51277b, #71349e 55%, #8f366f); }
+.menu-banner::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -50% -10% -55% 52%;
+  background: repeating-radial-gradient(ellipse at 82% 50%, #fff3 0 2px, transparent 3px 20px);
+  opacity: .44;
+  pointer-events: none;
+}
+.menu-banner h1 {
+  margin-bottom: .55rem;
+  letter-spacing: -.055em;
+  font-size: clamp(2.45rem, 7vw, 5rem);
+}
+.menu-banner p { margin: 0; max-width: 52ch; color: #fff7ee; }
+.menu-banner a { color: inherit; font-weight: 750; }
+.color-menu .shop-toolbar {
+  margin-top: 1rem;
+  background: var(--surface);
+  border-color: var(--line);
+  box-shadow: 0 .2rem 0 var(--line);
+}
+.color-menu .shop-toolbar strong {
+  color: #533000;
+  background: #ffdb77;
+  border: 1px solid #e8b848;
+  border-radius: 999px;
+}
+.color-menu select {
+  max-width: 100%;
+  padding: .5rem;
+  border: 1px solid var(--line);
+  border-radius: .55rem;
+  background: #fff;
+  color: #25322c;
+  font: inherit;
+}
+.color-menu .shop-layout { grid-template-columns: minmax(0, 2.15fr) minmax(14rem, 1fr); }
+.shop-shelves { display: grid; gap: .9rem; }
+.shop-shelf, .fusion-board, .squad-board {
+  padding: clamp(.85rem, 2vw, 1.25rem);
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+}
+.shop-shelf h2, .fusion-board h2, .squad-board h2 {
+  margin: 0 0 .6rem;
+  font-size: clamp(1.3rem, 3vw, 1.7rem);
+  letter-spacing: -.02em;
+}
+.food-shelf { background: #fff2d6; }
+.food-shelf select { margin: .25rem 0 .75rem; }
+.armour-shelf { background: #e6f0fd; border-color: #becfe9; }
+.fusion-board { margin-top: 1.2rem; background: #f5eafa; }
+.fusion-board > p, .squad-board > p { margin-top: 0; }
+.squad-board { background: #e7f7f5; border-color: #bbded7; }
+.color-menu .shop-packs {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  align-items: stretch;
+}
+.color-menu .pack-card {
+  --card-ink: #215d49;
+  --card-paper: #e4f6e3;
+  --card-line: #aad8b7;
+  padding: .85rem;
+  grid-template-rows: auto 1fr auto;
+  border: 1px solid var(--card-line);
+  border-top: 4px solid var(--card-ink);
+  border-radius: .8rem;
+  background: linear-gradient(165deg, var(--card-paper), #fff 76%);
+  box-shadow: 0 .2rem .65rem #36254810;
+}
+.pack-card:has([data-theme="sun"]) { --card-ink: #9c3e22; --card-paper: #ffe3cc; --card-line: #ebbc9e; }
+.pack-card:has([data-theme="pasta"]) { --card-ink: #753795; --card-paper: #f5e0fc; --card-line: #d9b6ea; }
+.pack-card:has([data-theme="orchard"]) { --card-ink: #506319; --card-paper: #f1f5ce; --card-line: #c9d791; }
+.pack-card:has([data-theme="moon"]) { --card-ink: #41448c; --card-paper: #e9e7fc; --card-line: #c8c0ed; }
+.pack-card:has([data-theme="bark"]) { --card-ink: #405c2d; --card-paper: #e6f0d7; --card-line: #bbcea9; }
+.pack-card:has([data-theme="silver"]) { --card-ink: #294d84; --card-paper: #e0efff; --card-line: #a9c5e8; }
+.pack-card:has([data-theme="crown"]) { --card-ink: #774817; --card-paper: #fff0c8; --card-line: #e6c88b; }
+.color-menu .pack-card:has([data-theme]) { color: var(--card-ink); }
+.color-menu .pack-card summary { color: var(--card-ink); text-decoration: underline; text-underline-offset: .15em; }
+.color-menu .pack-card button { background: var(--card-ink); border-color: transparent; align-self: end; }
+.color-menu .pack-wrapper {
+  width: min(100%, 5.75rem);
+  border-radius: .75rem;
+  border-width: 3px;
+  box-shadow: 0 .32rem .8rem #35222d38;
+}
+.color-menu .workbench {
+  color: #fff;
+  background: linear-gradient(145deg, #184d60, #284b75);
+  padding: clamp(1rem, 2.25vw, 1.4rem);
+  border: 1px solid #1c4158;
+  border-radius: 1rem;
+  min-width: 0;
+}
+.combine-menu .workbench { background: linear-gradient(145deg, #713a85, #883555); border-color: #682b64; }
+.color-menu .workbench button { background: #f4edff; color: #412b5c; border-color: transparent; }
+.color-menu .workbench button.sell { color: #843a2d; }
+.color-menu .workbench ul { padding-inline-start: 1.3rem; }
+.combine-menu .fusion-card { --card-ink: #653091; --card-paper: #f5e4ff; --card-line: #d9b7ec; grid-template-rows: auto auto 1fr auto; }
+.fusion-tier {
+  justify-self: start;
+  border-radius: 999px;
+  padding: .2rem .6rem;
+  background: #e6d8fa;
+  color: #562782;
+  font-size: .82rem;
+  font-weight: 800;
+}
+.fusion-tier[data-rarity="Legendary"], .fusion-tier[data-rarity="Supreme King"] { color: #703b08; background: #ffe3a3; }
+.fusion-tier[data-rarity="Rare"] { color: #1b4e79; background: #d9edfc; }
+.fusion-tier[data-rarity="Mythical"], .fusion-tier[data-rarity="Alfred"] { color: #81224b; background: #fbd8e8; }
+.fusion-pair { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
+.fusion-pair span { padding: .2rem .45rem; border-radius: .45rem; background: #f0e8f7; font-size: .87rem; overflow-wrap: anywhere; }
+#savedSquads { padding-left: 1.25rem; }
+.color-menu .pack-reveal { border-color: #edbe83; background: #fff6e3; }
+.color-menu button:focus-visible, .color-menu summary:focus-visible, .color-menu select:focus-visible {
+  outline: 3px solid #2161ad;
+  outline-offset: 2px;
+}
+@media (max-width: 52rem) {
+  .color-menu .shop-layout { grid-template-columns: 1fr; }
+}
+@media (max-width: 25rem) {
+  .color-menu .shop-packs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .color-menu .pack-card { padding: .6rem; }
+  .color-menu .pack-card button { padding: .45rem; }
+}
+.color-menu .pack-card button:disabled { cursor: default; opacity: .67; }
+.combine-menu .squad-board #roster { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }

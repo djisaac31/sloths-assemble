@@ -84,3 +84,64 @@ select { font: inherit; padding: .45rem; }
 #play.practice-mode .practice-only {
   display: block;
 }
+
+.touch-hud { display: none; }
+@media (pointer: coarse), (max-width: 42rem) {
+  .explore-view { display: flow-root; }
+  .touch-hud {
+    position: absolute;
+    inset: auto .45rem 1.15rem;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: .35rem;
+    pointer-events: none;
+  }
+  .move-stick, .touch-actions button {
+    pointer-events: auto;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .move-stick {
+    --stick-x: 0px;
+    --stick-y: 0px;
+    position: relative;
+    border-radius: 50%;
+    width: clamp(4.5rem, 19vw, 6.25rem);
+    aspect-ratio: 1;
+    background: #102a25b8;
+    border: 2px solid #e7f2dabe;
+    box-shadow: inset 0 0 0 .45rem #eef5dd22;
+  }
+  .move-stick span {
+    position: absolute;
+    inset: 30%;
+    border-radius: 50%;
+    border: 2px solid #fff9db;
+    background: #8ca675;
+    transform: translate(var(--stick-x), var(--stick-y));
+  }
+  .touch-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(44px, auto));
+    align-items: end;
+    gap: .3rem;
+  }
+  .touch-actions button {
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: .25rem .4rem;
+    border: 1px solid #f7f4dfc9;
+    border-radius: .7rem;
+    background: #193937ed;
+    font-size: .73rem;
+    line-height: 1.1;
+  }
+  .touch-actions button span { font-size: 1.05rem; }
+  #touchJump { grid-column: 2; background: #355a88; }
+  #touchAttack { background: #833d32; }
+  #touchOffer { background: #366e47; }
+}
