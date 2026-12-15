@@ -14,3 +14,11 @@ Free Render Postgres expires after 30 days. Choose a database without that deadl
 For a free local copy of existing progress, sign in while the database is available, open **Continue Game**, and choose **Copy account worlds to this browser**. Sign out from **Home** to use those worlds. Existing browser copies are kept, and browser saves stay with this browser profile and site address.
 
 Use Node 20 or later for local play. Run `npm ci` and `npm start`. Local mode uses the existing JSON save format unless `DATABASE_URL` is set.
+
+## Browser saves and shared rankings
+
+Continue Game offers **Export saves** and **Import saves into this browser**. Imports keep existing worlds and give conflicting copies new IDs. Browser worlds use the same storage key as earlier releases.
+
+Set `LEADERBOARD_DATABASE_URL` for the shared leaderboard. It reads the same monthly ranking records as older versions if pointed at the existing database. Browser play works with that setting omitted or while rankings are offline. The free PostgreSQL expiry still applies to any rankings stored there.
+
+Existing deployments using `DATABASE_URL` can temporarily keep it so players can export their account worlds or copy them to browser storage. Once players have their saves, remove `DATABASE_URL` and deploy again to stop using PostgreSQL for accounts. Keep the same web service address to retain browser saves. Ranked online matches still use server accounts for player identity. A server with a persistent `DATA_DIR` can keep those accounts on disk and store rankings in PostgreSQL only. A free Render web service without account storage supports browser play and can display existing shared rankings.

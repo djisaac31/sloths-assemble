@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Play | Sloths Assemble</title>
-  <link rel="stylesheet" href="/game.css?v=76">
+  <link rel="stylesheet" href="/game.css?v=82">
   <link rel="stylesheet" href="/menu.css?v=63">
-  <script type="module" src="/game.js?v=77"></script>
+  <script type="module" src="/game.js?v=82"></script>
 </head>
 <body>
   <main>
@@ -49,6 +49,7 @@
           <p>Share a room code with a friend. Explore together or fight a first-person duel.</p>
           <label for="roomLoadout">Duel fruit power</label>
           <select id="roomLoadout"></select>
+          <label><input id="roomPvp" type="checkbox" checked> Allow sword combat in shared worlds</label>
           <button type="button" id="hostExplore">Host shared world</button>
           <button type="button" id="hostDuel">Host 1v1 duel</button>
           <form id="roomJoin">
@@ -62,6 +63,11 @@
       <section id="browserCopy" hidden>
         <button type="button" id="copyWorlds">Copy account worlds to this browser</button>
         <p>Keep a local copy of your worlds. After copying, sign out from Home and open Continue Game to play the copies.</p>
+      </section>
+      <section id="saveTools" class="skill-panel" aria-label="World backups" hidden>
+        <button type="button" id="exportWorlds">Export saves</button>
+        <label for="importWorlds">Import saves into this browser</label>
+        <input id="importWorlds" type="file" accept=".json,application/json">
       </section>
       <div id="worlds" aria-label="Saved worlds"></div>
       <div id="emptyWorlds" class="empty-worlds" hidden>
@@ -83,6 +89,24 @@
         <ul id="practiceTasks"></ul>
       </div>
       <div class="adventure-only">
+      <details class="sanctuary-panel">
+        <summary>Sloth Sanctuary</summary>
+        <p id="sanctuaryLocation"></p>
+        <div id="sanctuaryUpgrades" class="sanctuary-upgrades"></div>
+        <div id="sanctuaryResidents" class="sanctuary-residents"></div>
+        <label for="sanctuaryCrest" id="sanctuaryCrestLabel" hidden>Sanctuary crest</label>
+        <select id="sanctuaryCrest" hidden></select>
+      </details>
+      <details class="sanctuary-panel">
+        <summary>Camp contracts and boss rematches</summary>
+        <ul id="campContracts" class="camp-contracts"></ul>
+        <p id="rescueStatus"></p>
+        <button id="startRescue" type="button">Start sloth rescue</button>
+        <p id="practiceBossStatus"></p>
+        <button id="practiceBoss" type="button">Practice boss attacks</button>
+        <p id="rematchStatus"></p>
+        <button id="startRematch" type="button" hidden>Start biome boss rematch</button>
+      </details>
       <details class="campaign-panel" open>
         <summary>Campaign · The Canopy Beacons</summary>
         <p id="campaignProgress"></p>
@@ -170,6 +194,8 @@
       <div class="explore-tools">
         <div><label for="staminaBar">Stamina</label> <progress id="staminaBar" max="100" value="100"></progress>
           <strong id="campCompass">At camp</strong>
+          <span id="companionHint" hidden></span>
+          <span id="rescueCompass" hidden></span>
           <strong id="seedCompass"></strong>
           <strong class="adventure-only" id="treasureCompass"></strong>
           <strong class="adventure-only" id="trailStatus"></strong>
@@ -199,6 +225,7 @@
         <div class="touch-hud">
           <div id="moveStick" class="move-stick" aria-hidden="true"><span></span></div>
           <div class="touch-actions">
+            <button type="button" id="touchClimb">Climb tree</button>
             <button type="button" id="touchJump" aria-label="Jump"><span aria-hidden="true">↑</span>Jump</button>
             <button type="button" id="touchAttack" aria-label="Attack"><span aria-hidden="true">⚔</span>Attack</button>
             <button class="adventure-only" type="button" id="touchOffer" aria-label="Offer food"><span aria-hidden="true">✦</span>Offer</button>
@@ -211,6 +238,7 @@
         <button type="button" class="desktop-help" data-key="KeyS" aria-label="Walk backwards">↓</button>
         <button type="button" class="desktop-help" data-key="ArrowRight" aria-label="Turn right">↷</button>
         <button type="button" class="desktop-help" id="jump">Jump</button>
+        <button type="button" class="desktop-help" id="climbPlayer">Climb tree</button>
         <div class="adventure-only quick-food">
           <label for="tameFood">Taming food</label>
           <div class="quick-food-picker">
@@ -226,11 +254,12 @@
       <p id="gameStatus" role="status"></p>
       <p class="adventure-only" id="bossStatus" role="status"></p>
       <p class="adventure-only" id="binocularStatus" role="status"></p>
+      <p class="adventure-only" id="playerClimbStatus" role="status"></p>
       <p class="adventure-only" id="climbStatus" aria-live="polite"></p>
       </div>
       <div class="adventure-only">
-      <p class="touch-help">Use the left stick to move. Push it all the way forward to sprint. Drag the forest view to look around. Tap Jump, Attack, or Offer. Use the arrows beside your food to switch it. Offer will pick suitable food if needed.</p>
-      <p class="desktop-help">Use WASD to move, Space to jump, Shift to crouch, and E to sprint. Press B for binoculars and R to use your fruit power or Shift+R for its awakened move. Use [ and ] to switch food, and right-click or press Q to offer it. Press H to activate unlocked Haki. Left-click or press F to attack. Rarer sloths require stronger food. Aim at a sloth to see its minimum. Left-click also locks the mouse for looking. Use Escape to release it, or use the arrow keys to look around, up, and down. On the map, the yellow square marks camp.</p>
+      <p class="touch-help">Use the left stick to move. Push it all the way forward to sprint. Drag the forest view to look around. Tap Climb tree near a trunk and tap Descend to return to the ground. Tap Jump, Attack, or Offer. Use the arrows beside your food to switch it. Offer will pick suitable food if needed.</p>
+      <p class="desktop-help">Use WASD to move, Space to jump, C to climb or descend near a tree, Shift to crouch, and E to sprint. Press B for binoculars and R to use your fruit power or Shift+R for its awakened move. Use [ and ] to switch food, and right-click or press Q to offer it. Press H to activate unlocked Haki. Left-click or press F to attack. Rarer sloths require stronger food. Aim at a sloth to see its minimum. Left-click also locks the mouse for looking. Use Escape to release it, or use the arrow keys to look around, up, and down. On the map, the yellow square marks camp.</p>
       <button id="campReturn" type="button">Return to camp</button>
       <button id="restCamp" type="button">Rest until nightfall or sunrise</button>
       <p><strong id="coins"></strong></p>

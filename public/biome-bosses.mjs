@@ -17,8 +17,11 @@ export function tickBoss(boss, world, now) {
   if (boss.attackAt) {
     if (now < boss.attackAt) return 0;
     boss.attackAt = 0;
-    boss.readyAt = now + (boss.health <= boss.maxHealth / 2 ? 850 : 1350);
-    const reach = boss.campaignChapter === null ? 2.15 : 2.22;
+    const chained = boss.rematch && !boss.followUp && boss.health <= boss.maxHealth / 2;
+    boss.followUp = Boolean(chained);
+    if (chained) boss.attackAt = now + 580 * boss.windup;
+    else boss.readyAt = now + (boss.health <= boss.maxHealth / 2 ? 850 : 1350);
+    const reach = boss.rematch ? 2.4 : boss.campaignChapter === null ? 2.15 : 2.22;
     return distance <= reach ? boss.damage : 0;
   }
   if (distance <= 2.85 && now >= boss.readyAt) {

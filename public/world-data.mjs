@@ -322,7 +322,7 @@ export async function api(url, options) {
 }
 
 export async function loadWorlds() {
-  const { user } = await api('/api/me');
+  const { user } = await api('/api/me', { signal: AbortSignal.timeout(3000) }).catch(() => ({ user: null }));
   const worlds = user ? (await api('/api/worlds')).worlds : JSON.parse(localStorage.getItem(guestKey) || '[]');
   for (const world of worlds) if (world.squads) world.squads = exclusiveSquads(world.squads);
   return { user, worlds };

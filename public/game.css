@@ -309,3 +309,31 @@ select { font: inherit; padding: .45rem; }
 .scene-script h2 { margin: 0; font-size: clamp(1.45rem, 4vw, 2rem); }
 .scene-script p { min-height: 3em; }
 #sceneNext { background: #e7bc6c; color: #302207; border-color: #e7bc6c; }
+
+.sanctuary-panel { margin-block: .8rem; padding: 1rem; border: 1px solid #aebfa8; border-radius: .8rem; background: #f3f5de; color: #233d2c; }
+.sanctuary-panel summary { cursor: pointer; font-weight: 750; }
+.sanctuary-residents { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .7rem; }
+.sanctuary-resident { padding: .7rem; border-radius: .65rem; background: #fffdf0; border-top: 4px solid var(--crest, #7a9c5e); }
+.sanctuary-resident canvas { display: block; width: 64px; height: 64px; margin: auto; image-rendering: pixelated; }
+.sanctuary-resident button { margin: .25rem .25rem .25rem 0; }
+.sanctuary-resident .roaming { animation: sanctuary-roam 3s ease-in-out infinite alternate; }
+.sanctuary-resident .climbing { animation: sanctuary-climb 3s ease-in-out infinite alternate; }
+.sanctuary-resident .napping { animation: sanctuary-nap 2s ease-in-out infinite alternate; }
+.camp-contracts { padding-left: 1.25rem; }
+.camp-contracts li { margin-block: .65rem; }
+.camp-contracts button { margin-left: .55rem; }
+@keyframes sanctuary-roam { from { transform: translateX(-14px); } to { transform: translateX(14px); } }
+@keyframes sanctuary-climb { from { transform: translateY(3px); } to { transform: translateY(-10px); } }
+@keyframes sanctuary-nap { to { transform: scaleY(.93); } }
+@media (prefers-reduced-motion: reduce) { .sanctuary-resident canvas { animation: none !important; } }
+
+.sanctuary-upgrades { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .7rem; }
+.sanctuary-upgrades button { margin: 0; }
+.sanctuary-resident[data-upgrade] { background: linear-gradient(155deg, #f8f6df, #dcebc7); }
+.sanctuary-resident[data-upgrade="0"] canvas { border-bottom: 5px solid #8e6648; border-radius: 0 0 36% 36%; }
+.sanctuary-resident[data-upgrade="1"] canvas { border-left: 5px solid #755b3f; }
+.sanctuary-resident[data-upgrade="2"] canvas { border-bottom: 5px solid #d5a155; }
+
+@media (max-width: 760px), (pointer: coarse) {
+  #touchClimb { grid-column: 1; grid-row: 2; background: #355a46; }
+}

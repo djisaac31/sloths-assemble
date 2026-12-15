@@ -16,6 +16,27 @@ function clear(grid, from, to) {
   return true;
 }
 
+function updateWildlife(room, now) {
+  if (room.mode !== 'explore') return;
+  const dt = Math.min(.25, (now - room.wildAt) / 1000);
+  room.wildAt = now;
+  if (room.sloths.length < 6 && now >= room.spawnAt) {
+    const index = room.sloths.length;
+    const available = room.spawnTiles.filter(([x, y]) =>
+      room.sloths.every(sloth => Math.hypot(x + .5 - sloth.x, y + .5 - sloth.y) > 2));
+    const [x, y] = available[crypto.randomInt(available.length)] ?? [8 + index * 2, 3];
+    room.sloths.push({ id: index, kind: crypto.randomInt(5), x: x + .5, y: y + .5,
+      angle: Math.random() * Math.PI * 2 });
+    room.spawnAt = now + 2400;
+  }
+  for (const sloth of room.sloths) {
+    const x = sloth.x + Math.cos(sloth.angle) * dt * .55;
+    const y = sloth.y + Math.sin(sloth.angle) * dt * .55;
+    if (openAt(room.grid, x, y)) { sloth.x = x; sloth.y = y; }
+    else sloth.angle += 1.8;
+  }
+}
+
 async function firstPersonApi({ req, res, pathname, session, sendJson, readBody, allowedOrigin, readUsers }) {
   const reply = (status, data) => sendJson(res, status, data);
   const error = (status, message) => reply(status, { error: message });
@@ -49,10 +70,13 @@ async function firstPersonApi({ req, res, pathname, session, sendJson, readBody,
     if (!room) {
       if (rooms.size >= 300) return error(429, 'Too many rooms are open. Try again shortly.');
       const seed = crypto.randomBytes(4).readUInt32LE();
-      const grid = arena ? arena.buildDuelMap() : worldMaps.buildBiomeMap(seed, 0).grid;
+      const map = worldMaps?.buildBiomeMap(seed, 0);
+      const grid = arena ? arena.buildDuelMap() : map.grid;
       let code;
       do { code = crypto.randomBytes(3).toString('hex').toUpperCase(); } while (rooms.has(code));
-      room = { code, mode: input.mode, seed, grid, players: [], winner: null, updated: now };
+      room = { code, mode: input.mode, seed, grid, players: [], winner: null, updated: now,
+        pvp: input.mode === 'duel' || input.pvp === true, sloths: [], wildAt: now, spawnAt: now,
+        spawnTiles: map?.innerTiles.filter(([x, y]) => Math.hypot(x - 3, y - 3) < 19) };
       rooms.set(code, room);
     }
   } else {
@@ -70,7 +94,8 @@ async function firstPersonApi({ req, res, pathname, session, sendJson, readBody,
     player = {
       id: session.userId, slot, name: session.username, x: room.mode === 'duel' ? (slot ? 9.5 : 2.5) : 3.5,
       y: room.mode === 'duel' ? 5.5 : (slot ? 4.5 : 3.5), angle: slot ? Math.PI : 0,
-      health: 100, seen: now, attackAt: 0, powerAt: 0, effectUntil: 0, fruit,
+      health: 100, spawnX: room.mode === 'duel' ? (slot ? 9.5 : 2.5) : 3.5,
+      spawnY: room.mode === 'duel' ? 5.5 : (slot ? 4.5 : 3.5), safeUntil: 0, seen: now, attackAt: 0, powerAt: 0, effectUntil: 0, fruit,
       mastery: fruitCatalog.masteryTier(saved?.fruitMastery?.[fruit])
     };
     room.players.push(player);
@@ -97,10 +122,12 @@ async function firstPersonApi({ req, res, pathname, session, sendJson, readBody,
       player.x = x;
       player.y = y;
     }
-    if (room.mode === 'duel' && opponent) {
-      if (now - opponent.seen > 45000) room.winner = player.id;
+    if (room.pvp && opponent) {
+      if (now - opponent.seen > 45000) {
+        if (room.mode === 'duel') room.winner = player.id;
+      }
       else {
-        if (input.power === true && power && now >= player.powerAt) {
+        if (room.mode === 'duel' && input.power === true && power && now >= player.powerAt) {
           player.powerAt = now + (player.mastery === 2 ? 18000 : 25000);
           player.effectUntil = now + power.duration;
           if (power.effect === 'heal') player.health = Math.min(100, player.health + (player.mastery ? 50 : 40));
@@ -110,24 +137,29 @@ async function firstPersonApi({ req, res, pathname, session, sendJson, readBody,
           const dx = opponent.x - player.x, dy = opponent.y - player.y;
           const distance = Math.hypot(dx, dy);
           const facing = (dx * Math.cos(player.angle) + dy * Math.sin(player.angle)) / Math.max(distance, .01);
-          if (distance <= 2.45 && facing >= .68 && clear(room.grid, player, opponent)) {
+          if (distance <= 2.45 && facing >= .68 && now >= opponent.safeUntil && clear(room.grid, player, opponent)) {
             const shield = now < opponent.effectUntil && fruitCatalog.fruits[opponent.fruit]?.effect === 'ward';
             const damage = Math.round((effect === 'spark' ? 22 : 17) * (shield ? .5 : 1));
             opponent.health = Math.max(0, opponent.health - damage);
-            if (!opponent.health) room.winner = player.id;
+            if (!opponent.health && room.mode === 'duel') room.winner = player.id;
+            else if (!opponent.health) {
+              Object.assign(opponent, { x: opponent.spawnX, y: opponent.spawnY, health: 100, safeUntil: now + 2200 });
+              opponent.respawns = (opponent.respawns || 0) + 1;
+            }
           }
         }
       }
     }
   }
+  updateWildlife(room, now);
   player.seen = now;
   room.updated = now;
   return reply(action === 'create' ? 201 : 200, {
-    code: room.code, mode: room.mode, seed: room.seed,
+    code: room.code, mode: room.mode, seed: room.seed, pvp: room.pvp, sloths: room.sloths,
     player: { x: player.x, y: player.y, angle: player.angle, health: player.health, fruit: player.fruit,
-      powerAt: player.powerAt, effectUntil: player.effectUntil },
+      powerAt: player.powerAt, effectUntil: player.effectUntil, respawns: player.respawns || 0 },
     peer: opponent && now - opponent.seen <= 45000 ? {
-      name: opponent.name, x: opponent.x, y: opponent.y, health: opponent.health,
+      name: opponent.name, x: opponent.x, y: opponent.y, health: opponent.health, angle: opponent.angle, avatar: opponent.slot,
       hiddenOnMap: now < opponent.effectUntil && fruitCatalog.fruits[opponent.fruit]?.effect === 'veil'
     } : null,
     result: room.winner ? (room.winner === player.id ? 'win' : 'loss') : null

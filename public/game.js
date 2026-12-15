@@ -1,3 +1,8 @@
+import { drawPlayerModel } from './player-model.mjs';
+import { canopyHeight, climbElevation, nearbyClimbableTree } from './player-climb.mjs';
+import { rescueSite, recruitRescue, sanctuaryUpgrades, buySanctuaryUpgrade } from './camp-activities.mjs';
+import { campContracts, claimContract, companionProfile, crests, feedCompanion, makeRematch } from './sanctuary.mjs';
+import { exportWorlds, readWorldBackup } from './world-backups.mjs';
 import { biomeGoals, challengeMet, foundSeeds, seedBalance } from './biome-goals.mjs?v=47';
 import { buildBiomeMap, findTrailShortcut, nextSeedStep } from './biome-map.mjs?v=66';
 import { campQuest, claimCampQuest, recordSighting, sightings } from './camp-progress.mjs?v=56';
@@ -19,7 +24,7 @@ import { buildDuelMap } from './room-layout.mjs?v=68';
 
 import { equippedSword } from './swords.mjs?v=69';
 
-import { createBoss, tickBoss } from './biome-bosses.mjs?v=76';
+import { createBoss, tickBoss } from './biome-bosses.mjs?v=79';
 
 import { campaignChapter, chapterTitles, chapterBiome, campaignFights } from './campaign.mjs?v=75';
 
@@ -52,10 +57,12 @@ const moveStick = byId('moveStick');
 let stickX = 0, stickY = 0, stickSprinting = false;
 const forestFloor = createForestFloor(width, height);
 let shortcut, practice, room, boss;
+let rescue, practiceFight;
 let itemWardUntil = 0, currentScene = 0, sceneLine = 0;
 let nextRoomSync = 0, roomSyncing = false;
 let fruitEffect = null, hakiUntil = 0, hakiReadyAt = 0, hakiStarted = -Infinity, conquerorUntil = 0;
 let eyeHeight = .52;
+let climbHeight = 0, playerClimb = null;
 let sampleTime = 0, sampleFrames = 0, rayStep = 2;
 const fpsMeter = byId('fpsMeter');
 fpsMeter.hidden = !params.has('fps');
@@ -181,6 +188,33 @@ byId('copyWorlds').addEventListener('click', () => {
   }
 });
 
+byId('exportWorlds').addEventListener('click', () => exportWorlds(worlds));
+byId('importWorlds').addEventListener('change', async event => {
+  const input = event.currentTarget;
+  const file = input.files[0];
+  if (!file || busy) return;
+  busy = true;
+  try {
+    const incoming = await readWorldBackup(file);
+    const local = JSON.parse(localStorage.getItem(guestKey) || '[]');
+    const ids = new Set(local.map(world => world.id));
+    if (local.length + incoming.length > limit) throw new Error('These saves would exceed the 12-world limit.');
+    const restored = incoming.map(world => ids.has(world.id) ? { ...world, id: crypto.randomUUID() } : world);
+    const merged = local.concat(restored);
+    localStorage.setItem(guestKey, JSON.stringify(merged));
+    if (!user) {
+      worlds = merged;
+      renderMenu();
+    }
+    message('Imported ' + restored.length + ' world(s).' + (user ? ' Sign out to play the browser copies.' : ''));
+  } catch (error) {
+    message('Import failed. ' + error.message);
+  } finally {
+    busy = false;
+    input.value = '';
+  }
+});
+
 function renderMenu() {
   byId('roomControls').hidden = !user;
   byId('roomGuest').hidden = Boolean(user);
@@ -192,6 +226,8 @@ function renderMenu() {
   byId('play').hidden = true;
   byId('browserCopy').hidden = !user || mode !== 'continue' || !worlds.length;
   const continuing = mode === 'continue';
+  byId('saveTools').hidden = !continuing;
+  byId('exportWorlds').disabled = worlds.length === 0;
   byId('modeTitle').textContent = continuing ? 'Continue Game' : 'Start Game';
   byId('create').hidden = continuing;
   const list = byId('worlds');
@@ -242,6 +278,7 @@ function activeBoss() {
 }
 
 function buildWorld() {
+  rescue = practiceFight = null;
   boss = activeBoss();
   target = null;
   waypoint = null;
@@ -434,9 +471,204 @@ function updatePractice(task) {
   if (practice.size === practiceTasks.length) message('Practice complete. You can keep training or leave the clearing.');
 }
 
+const crestColors = ['#7abd54', '#55bfd3', '#ac87d4', '#e7aa3a'];
+
+function atSanctuary() {
+  if (!active || room || practice || busy) return false;
+  if (Math.hypot(active.x - camp.x, active.y - camp.y) <= 1) return true;
+  message('Return to camp to do this.');
+  return false;
+}
+
+function renderSanctuary() {
+  const owned = active.tamed.filter(id => ownsSloth(active, id));
+  byId('sanctuaryLocation').textContent = owned.length ?
+    'Visit camp to feed or choose a companion. A favorite snack unlocks its trail perk.' :
+    'Tame a wild sloth to bring it to the sanctuary.';
+  byId('sanctuaryUpgrades').replaceChildren(...sanctuaryUpgrades.map((upgrade, index) => {
+    const built = active.sanctuaryUpgrades?.includes(index);
+    const button = action(built ? upgrade.name + ' · Built' : 'Build ' + upgrade.name + ' · ' + upgrade.cost + ' coins', () => {
+      if (atSanctuary() && buySanctuaryUpgrade(active, index)) saveUpdate(upgrade.name + ' is ready.');
+    });
+    button.disabled = Boolean(built || active.coins < upgrade.cost);
+    return button;
+  }));
+  const companions = owned.map((id, index) => {
+    const { food, bonded, perk } = companionProfile(active, id);
+    const following = active.companion === id;
+    const built = active.sanctuaryUpgrades ?? [];
+    const upgradeId = following || !built.length ? undefined : built[index % built.length];
+    const upgrade = sanctuaryUpgrades[upgradeId];
+    const activity = following ? 'With you' : upgrade?.activity ?? ['Roaming', 'Climbing', 'Napping'][index % 3];
+    const card = document.createElement('article');
+    card.className = 'sanctuary-resident';
+    if (active.sanctuaryCrest !== undefined) card.style.setProperty('--crest', crestColors[active.sanctuaryCrest]);
+    const art = document.createElement('canvas');
+    art.width = art.height = 64;
+    art.className = upgrade?.pose ?? activity.toLowerCase();
+    if (upgrade) card.dataset.upgrade = upgradeId;
+    art.setAttribute('aria-hidden', 'true');
+    const portrait = art.getContext('2d');
+    for (const [x, y, w, h, color] of slothPixels[slothKind(active, id)]) {
+      portrait.fillStyle = color;
+      portrait.fillRect(x * 4, y * 4, w * 4, h * 4);
+    }
+    const label = document.createElement('strong');
+    label.textContent = slothStats(active, id).name;
+    const detail = document.createElement('p');
+    detail.textContent = activity + ' · ' + (bonded ? perk : 'Likes ' + foods[food][0] + ' · ' + perk + ' after feeding');
+    const follow = action(following ? 'Leave at camp' : 'Take along', () => {
+      if (!atSanctuary()) return;
+      if (following) delete active.companion;
+      else active.companion = id;
+      saveUpdate(following ? 'Your companion is resting at camp.' : label.textContent + ' is joining your outing.');
+    });
+    card.append(art, label, detail, follow);
+    if (!bonded) {
+      const feed = action('Feed ' + foods[food][0], () => {
+        if (atSanctuary() && feedCompanion(active, id)) saveUpdate(label.textContent + ' now ' + perk + '.');
+      });
+      feed.disabled = !active.food?.[food];
+      card.append(feed);
+    }
+    return card;
+  });
+  byId('sanctuaryResidents').replaceChildren(...companions);
+  const crest = byId('sanctuaryCrest');
+  crest.hidden = byId('sanctuaryCrestLabel').hidden = !active.rematchWins?.length;
+  crest.replaceChildren(new Option('No crest', ''), ...(active.rematchWins ?? []).map(level => new Option(crests[level], level)));
+  crest.value = active.sanctuaryCrest ?? '';
+  byId('worldName').textContent = active.name + (active.sanctuaryCrest === undefined ? '' : ' · ' + crests[active.sanctuaryCrest]);
+}
+
+function renderCampActivities() {
+  const done = active.rescues?.includes(active.level);
+  byId('startRescue').hidden = Boolean(rescue || done || practiceFight);
+  byId('rescueStatus').textContent = done ? 'This biome’s rescue is complete.' : rescue?.escorting ?
+    'Guide the rescued sloth back to camp on foot.' : rescue ?
+    'Follow the rescue compass and get close to the injured sloth.' : 'Rescue an injured sloth for a 30-coin reward.';
+  byId('practiceBoss').textContent = practiceFight ? 'End boss practice' : 'Practice boss attacks';
+  byId('practiceBoss').disabled = Boolean(rescue || (!practiceFight && boss?.rematch && boss.health));
+  byId('practiceBossStatus').textContent = practiceFight ? 'Practice hits taken · ' + practiceFight.hits :
+    'Practice the rematch double strike without losing health or earning rewards.';
+}
+
+byId('startRescue').addEventListener('click', () => {
+  if (!atSanctuary() || rescue || practiceFight || active.rescues?.includes(active.level)) return;
+  rescue = { ...rescueSite(active.level), escorting: false };
+  renderContracts();
+  canvas.focus();
+});
+
+function updateRescue() {
+  if (!rescue) return;
+  const destination = rescue.escorting ? camp : rescue;
+  if (Math.hypot(active.x - destination.x, active.y - destination.y) > .85) return;
+  if (!rescue.escorting) {
+    rescue.escorting = true;
+    renderCampActivities();
+    message('You found the injured sloth. Walk it back to camp.');
+    return;
+  }
+  const result = recruitRescue(active);
+  rescue = null;
+  if (result) saveUpdate(result.id === undefined ? 'Rescue complete · 30-coin reward.' :
+    slothStats(active, result.id).name + ' joined your sanctuary. Rescue complete · 30-coin reward.');
+}
+
+byId('practiceBoss').addEventListener('click', () => {
+  if (!active || room || practice || busy || rescue) return;
+  if (practiceFight) {
+    boss = practiceFight.previous;
+    practiceFight = null;
+    Object.assign(active, camp);
+    resetView();
+    target = null;
+  } else {
+    if (!atSanctuary() || (boss?.rematch && boss.health)) return;
+    practiceFight = { previous: boss, hits: 0 };
+    boss = scaleBossDifficulty(makeRematch(createBoss(active.level)));
+    boss.name = 'Practice · ' + createBoss(active.level).name;
+    boss.health = Math.ceil(boss.maxHealth / 2);
+    target = null;
+    message('Follow the boss trail. Back away when the attack begins, then dodge the follow-up.');
+  }
+  renderContracts();
+  canvas.focus();
+});
+
+function renderContracts() {
+  renderCampActivities();
+  byId('campContracts').replaceChildren(...campContracts(active).map((contract, index) => {
+    const item = document.createElement('li');
+    const claimed = active.contractClaims?.includes(index);
+    item.textContent = contract.name + ' · ' + contract.task + ' · ' +
+      Math.min(contract.count, contract.target) + '/' + contract.target + (claimed ? ' · Claimed' : '');
+    if (!claimed) {
+      const button = action('Claim ' + contract.reward + ' coins', () => {
+        if (!atSanctuary()) return;
+        const coins = claimContract(active, index);
+        if (coins !== null) saveUpdate(contract.name + ' complete · +' + coins + ' coins.');
+      });
+      button.disabled = contract.count < contract.target;
+      item.append(button);
+    }
+    return item;
+  }));
+  const unlocked = active.campaignChapters?.length === chapterTitles.length;
+  const rematch = byId('startRematch');
+  rematch.hidden = !unlocked;
+  rematch.disabled = Boolean(rescue || practiceFight || (boss?.rematch && boss.health));
+  byId('rematchStatus').textContent = !unlocked ? 'Complete the campaign to unlock boss rematches.' :
+    'Current biome reward · ' + crests[active.level] + (active.rematchWins?.includes(active.level) ? ' · Earned' : '') +
+    '. Start at camp, then follow the boss trail.';
+}
+
+byId('sanctuaryCrest').addEventListener('change', event => {
+  if (!atSanctuary()) {
+    event.target.value = active.sanctuaryCrest ?? '';
+    return;
+  }
+  if (event.target.value === '') delete active.sanctuaryCrest;
+  else active.sanctuaryCrest = Number(event.target.value);
+  saveUpdate('Sanctuary crest updated.');
+});
+
+byId('startRematch').addEventListener('click', () => {
+  if (!atSanctuary() || rescue || practiceFight || active.campaignChapters?.length !== chapterTitles.length || (boss?.rematch && boss.health)) return;
+  boss = scaleBossDifficulty(makeRematch(createBoss(active.level)));
+  target = null;
+  renderContracts();
+  message('Rematch started. Follow the boss trail and watch for a second strike when it enrages.');
+  canvas.focus();
+});
+
+function companionHint() {
+  const id = active.companion;
+  if (!ownsSloth(active, id)) return '';
+  const profile = companionProfile(active, id);
+  const name = slothStats(active, id).name;
+  if (!profile.bonded) return name + ' is with you.';
+  const seeds = active.seedsFound?.[active.level] ?? [];
+  const spots = profile.role === 0 ? seedTiles.flatMap(([x, y], index) =>
+    seeds.includes(index) ? [] : [{ x: x + .5, y: y + .5 }]) :
+    profile.role === 1 ? [treasureMapLocation(), ...fruitLocations()].filter(Boolean) :
+    wildSpawns.filter(sloth => canEncounter(active, sloth) && !['Common', 'Uncommon'].includes(varieties[sloth.kind][2]))
+      .flatMap(sloth => sloth.tracks?.slice(-1).filter(track => performance.now() - track.at <= 26000) ?? []);
+  let closest, distance = 25;
+  for (const point of spots) {
+    const range = Math.hypot(point.x - active.x, point.y - active.y);
+    if (range < distance) { closest = point; distance = range; }
+  }
+  return closest ? name + ' · ' + ['Seed', 'Treasure', 'Rare tracks'][profile.role] + ' ' + compassDirection(active, closest) :
+    name + ' · Scouting for ' + ['seeds', 'treasure', 'rare tracks'][profile.role];
+}
+
 function collection() {
   if (practice || room) return;
   renderCampQuest();
+  renderSanctuary();
+  renderContracts();
   renderCampaign();
   renderTutorial();
   renderSkillTree();
@@ -940,6 +1172,8 @@ function enter(world) {
   resetSprint();
   resetView();
   eyeHeight = .52;
+  climbHeight = 0;
+  playerClimb = null;
   sampleTime = sampleFrames = 0;
   rayStep = 2;
   crouched = false;
@@ -998,6 +1232,10 @@ function renderExploreTools(now) {
   nextOverlay = now + 90;
   byId('staminaBar').value = Math.round(stamina);
   byId('campCompass').textContent = campDirection(active, camp);
+  const companion = byId('companionHint');
+  const hint = room || practice ? '' : companionHint();
+  companion.hidden = !hint;
+  if (companion.textContent !== hint) companion.textContent = hint;
   byId('timeOfDay').textContent = active.night ? 'Night' : 'Day';
   const hakiTime = now < hakiUntil ? Math.ceil((hakiUntil - now) / 1000) :
     now < hakiReadyAt ? Math.ceil((hakiReadyAt - now) / 1000) : 0;
@@ -1018,6 +1256,16 @@ function renderExploreTools(now) {
     const label = conquerorWait ? 'Conqueror · ' + conquerorWait + 's' : 'Conqueror';
     if (control.textContent !== label) control.textContent = label;
   }
+  const canClimb = !room && !practice && !practiceFight && Boolean(playerClimb || nearbyClimbableTree(active, cell));
+  const climbLabel = playerClimb?.direction < 0 ? 'Climb tree' : playerClimb ? 'Descend' : 'Climb tree';
+  for (const id of ['climbPlayer', 'touchClimb']) {
+    const button = byId(id);
+    button.disabled = !canClimb;
+    if (button.textContent !== climbLabel) button.textContent = climbLabel;
+  }
+  const climbStatus = playerClimb ? climbHeight >= canopyHeight ? 'In the canopy' :
+    playerClimb.direction < 0 ? 'Descending' : 'Climbing' : canClimb ? 'Tree within reach · C to climb' : '';
+  if (byId('playerClimbStatus').textContent !== climbStatus) byId('playerClimbStatus').textContent = climbStatus;
   const bossStatus = byId('bossStatus');
   const bossDistance = boss ? Math.hypot(boss.x - active.x, boss.y - active.y) : Infinity;
   const bossText = boss && boss.health ? bossDistance < 9 ?
@@ -1040,7 +1288,17 @@ function renderExploreTools(now) {
   const powerLabel = fruit ? (wait ? fruit.name + ' · ' + wait + 's' : 'Use ' + fruit.name) : '';
   if (use.textContent !== powerLabel) use.textContent = powerLabel;
   byId('lanternToggle').hidden = !active.night;
-  byId('campReturn').disabled = Math.hypot(active.x - camp.x, active.y - camp.y) <= 1;
+  const rescueCompass = byId('rescueCompass');
+  rescueCompass.hidden = !rescue;
+  if (rescue) {
+    const destination = rescue.escorting ? camp : rescue;
+    const guided = ownsSloth(active, active.companion) && companionProfile(active, active.companion).bonded &&
+      companionProfile(active, active.companion).role === 2;
+    const cue = (rescue.escorting ? 'Escort to camp' : guided ? 'Companion picked up the rescue trail' : 'Rescue call') + ' · ' +
+      compassDirection(active, destination) + ' · ' + Math.ceil(Math.hypot(active.x - destination.x, active.y - destination.y)) + ' blocks';
+    if (rescueCompass.textContent !== cue) rescueCompass.textContent = cue;
+  }
+  byId('campReturn').disabled = Boolean(rescue?.escorting) || Math.hypot(active.x - camp.x, active.y - camp.y) <= 1;
   byId('mapZoom').hidden = map.hidden;
   byId('clearWaypoint').hidden = !waypoint;
   byId('waypointCompass').textContent = waypoint ? 'Waypoint ' + compassDirection(active, waypoint) +
@@ -1144,6 +1402,10 @@ function renderExploreTools(now) {
     mapCtx.arc(waypoint.x * scale, waypoint.y * scale, 3 / mapCrop.zoom, 0, Math.PI * 2);
     mapCtx.fill();
   }
+  if (room?.sloths?.length) {
+    mapCtx.fillStyle = '#ffae60';
+    for (const sloth of room.sloths) mapCtx.fillRect(sloth.x * scale - 1, sloth.y * scale - 1, 3, 3);
+  }
   if (room?.peer && !room.peer.hiddenOnMap) {
     mapCtx.fillStyle = '#39dfe6';
     mapCtx.fillRect(room.peer.x * scale - 2, room.peer.y * scale - 2, 4, 4);
@@ -1220,14 +1482,12 @@ function ray(dx, dy) {
 function drawSloth(sprite, depths, now) {
   const scale = focal / sprite.distance;
   const stride = sprite.sloth.running ? Math.sin(now / 60) * Math.min(7, scale * .028) : 0;
-  const key = sprite.sloth.boss ? sprite.sloth.name : sprite.sloth.peer ? 'peer' : sprite.sloth.dummy ? 'dummy' : sprite.sloth.kind;
+  const key = sprite.sloth.boss ? sprite.sloth.name : sprite.sloth.dummy ? 'dummy' : sprite.sloth.kind;
   if (!slothSurfaces.has(key)) {
     const pixels = sprite.sloth.boss ?
       [[2, 6, 12, 9, '#575154'], [4, 3, 8, 8, '#78646c'], [2, 1, 3, 5, sprite.sloth.color],
         [11, 1, 3, 5, sprite.sloth.color], [5, 6, 2, 2, '#fff0d6'], [9, 6, 2, 2, '#fff0d6'],
-        [6, 9, 4, 2, '#372b36'], [1, 11, 4, 4, '#433b43'], [11, 11, 4, 4, '#433b43']] : sprite.sloth.peer ?
-      [[5, 1, 6, 5, '#edc8a0'], [4, 6, 8, 6, '#2da7ae'], [2, 6, 2, 6, '#4dd2d0'],
-        [12, 6, 2, 6, '#4dd2d0'], [5, 12, 3, 4, '#243866'], [9, 12, 3, 4, '#243866']] : sprite.sloth.dummy ?
+        [6, 9, 4, 2, '#372b36'], [1, 11, 4, 4, '#433b43'], [11, 11, 4, 4, '#433b43']] : sprite.sloth.dummy ?
       [[7, 4, 3, 12, '#7b502f'], [3, 1, 11, 10, '#bc8750'], [5, 3, 7, 6, '#fff3d4'],
         [7, 4, 3, 4, '#a73b35']] : slothPixels[sprite.sloth.kind];
     slothSurfaces.set(key, shadedSloth(pixels));
@@ -1370,6 +1630,33 @@ function drawSky(art, cosine, sine) {
   ctx.drawImage(image, x - image.width / 2, y - image.height / 2);
 }
 
+const canopyShade = ctx.createRadialGradient(width * .53, height * .38, height * .18,
+  width * .53, height * .38, width * .67);
+canopyShade.addColorStop(0, '#10282100');
+canopyShade.addColorStop(1, '#091d2455');
+const sunShaft = ctx.createLinearGradient(0, 0, 0, height);
+sunShaft.addColorStop(0, '#fff0ad08');
+sunShaft.addColorStop(.52, '#fff0ad22');
+sunShaft.addColorStop(1, '#fff0ad00');
+
+function drawAtmosphere(cosine, sine) {
+  ctx.fillStyle = canopyShade;
+  ctx.fillRect(0, 0, width, height);
+  if (active.night) return;
+  const forward = Math.cos(.38) * cosine + Math.sin(.38) * sine;
+  if (forward < .65) return;
+  const source = width / 2 + (Math.sin(.38) * cosine - Math.cos(.38) * sine) * focal / forward;
+  ctx.fillStyle = sunShaft;
+  ctx.beginPath();
+  for (const [offset, spread] of [[-170, 35], [-20, 54], [122, 29]]) {
+    ctx.moveTo(source + offset, horizon - height * .7);
+    ctx.lineTo(source + offset + spread * 4, horizon + height * .62);
+    ctx.lineTo(source + offset + spread * 2.5, horizon + height * .62);
+    ctx.closePath();
+  }
+  ctx.fill();
+}
+
 function draw(now) {
   const art = biomeArt[active.level] ??= forestArt(active.level, width, screenCenter);
   const c = Math.cos(active.angle), s = Math.sin(active.angle);
@@ -1394,14 +1681,14 @@ function draw(now) {
     const isTree = hit.material === 1;
     const bottom = horizon + scale * eyeHeight;
     const variation = ((hit.x * 17 + hit.y * 11) & 7) / 7;
-    const treeHeight = 1.65 + variation * .72;
+    const treeHeight = 2.75 + variation * 1.25;
     const mineralRidge = hit.material === 3;
     const wallHeight = isTree ? treeHeight : mineralRidge ?
       2.4 + active.level * .78 + variation * 1.5 + Math.sin(hit.u * Math.PI) * .58 : 1;
     const top = bottom - scale * wallHeight;
     const wall = isTree ? art.bark : art.stone;
     const crown = top - scale * (.12 + hit.curve * .48);
-    const foliageHeight = scale * (.45 + hit.curve * .7);
+    const foliageHeight = scale * (.8 + hit.curve * 1.15);
     ctx.drawImage(wall, texel, textureRow, 1, art.tileSize, col, top, rayStep, scale * wallHeight);
     if (isTree) ctx.drawImage(art.leaves, texel, textureRow, 1, art.tileSize, col, crown, rayStep, foliageHeight);
     if (shortcut?.x === hit.x && shortcut.y === hit.y) {
@@ -1435,22 +1722,39 @@ function draw(now) {
     if (distance < .16) continue;
     sprites.push({ sloth, distance, screen: width / 2 + (dy * c - dx * s) * focal / distance });
   }
+  if (rescue && !rescue.escorting) {
+    const dx = rescue.x - active.x, dy = rescue.y - active.y;
+    const distance = dx * c + dy * s;
+    if (distance > .2 && distance < 20) sprites.push({ sloth: { rescue: true, kind: 0 }, distance,
+      screen: width / 2 + (dy * c - dx * s) * focal / distance });
+  }
   if (boss?.health) {
     const dx = boss.x - active.x, dy = boss.y - active.y;
     const distance = dx * c + dy * s;
     if (distance > .2 && distance < 24) sprites.push({ sloth: boss, distance,
       screen: width / 2 + (dy * c - dx * s) * focal / distance });
   }
+  for (const sloth of room?.sloths ?? []) {
+    const dx = sloth.x - active.x, dy = sloth.y - active.y;
+    const distance = dx * c + dy * s;
+    if (distance > .2 && distance < 20) sprites.push({ sloth: { ...sloth, shared: true, running: true }, distance,
+      screen: width / 2 + (dy * c - dx * s) * focal / distance });
+  }
   if (room?.peer) {
     const dx = room.peer.x - active.x, dy = room.peer.y - active.y;
     const distance = dx * c + dy * s;
-    if (distance > .2) sprites.push({ sloth: { peer: true }, distance,
+    if (distance > .2) sprites.push({ sloth: { peer: room.peer }, distance,
       screen: width / 2 + (dy * c - dx * s) * focal / distance });
   }
   sprites.sort((a, b) => b.distance - a.distance);
   for (const sprite of sprites) {
+    if (sprite.sloth.peer) {
+      const stride = now < room.peerMovingUntil ? Math.sin(now / 90) * .085 : 0;
+      drawPlayerModel(ctx, sprite.sloth.peer, active, { cosine: c, sine: s, focal, horizon, eyeHeight, width, distance: sprite.distance }, depths, stride);
+      continue;
+    }
     drawSloth(sprite, depths, now);
-    if (sprite.sloth.peer) continue;
+    if (sprite.sloth.rescue || sprite.sloth.shared) continue;
     if (sprite.sloth.boss && sprite.sloth.attackAt) {
       const col = Math.round(sprite.screen);
       if (col >= 0 && col < width && sprite.distance < depths[col]) {
@@ -1536,6 +1840,7 @@ function draw(now) {
       ctx.fillRect(0, 0, width, height);
     }
   }
+  drawAtmosphere(c, s);
   drawTaming(now);
   const swing = Math.max(0, 1 - (now - lastSwing) / 260);
   ctx.save();
@@ -1682,16 +1987,17 @@ function tick(now) {
   const boost = !sneaking && (usingFruit('gale', now) || usingFruit('dawn', now) || (usingFruit('veil', now) && fruitEffect.awakened)) ? (fruitEffect.awakened ? 1.48 : 1.28) : 1;
   const speed = dt * (sneaking ? 1.65 : sprint.sprinting ? 5.1 : walkingSpeed) * boost * roomBoost * challenge.speed / Math.max(1, Math.hypot(forward, strafe));
   const beforeX = active.x, beforeY = active.y;
-  if (!room?.result) move((c * forward - s * strafe) * speed, (s * forward + c * strafe) * speed);
+  if (!room?.result && !playerClimb) move((c * forward - s * strafe) * speed, (s * forward + c * strafe) * speed);
   if (!busy) playFootsteps(Math.hypot(active.x - beforeX, active.y - beforeY),
     challenge.terrain, sneaking, sprint.sprinting);
   const heightGoal = sneaking ? .37 : .52;
-  const groundedCamera = eyeHeight - jumpHeight;
+  const groundedCamera = eyeHeight - jumpHeight - climbHeight;
+  updatePlayerClimb(dt);
   if (dt && (jumpVelocity || jumpHeight)) {
     jumpHeight = Math.max(0, jumpHeight + jumpVelocity * dt - 4.9 * dt * dt);
     jumpVelocity = jumpHeight > 0 ? jumpVelocity - 9.8 * dt : 0;
   }
-  eyeHeight = groundedCamera + jumpHeight + (heightGoal - groundedCamera) * (1 - Math.exp(-dt * 13));
+  eyeHeight = groundedCamera + jumpHeight + climbHeight + (heightGoal - groundedCamera) * (1 - Math.exp(-dt * 13));
   if (practice) {
     if (forward) updatePractice('walk');
     if (Math.abs(pitch) >= .12) updatePractice('look');
@@ -1699,8 +2005,8 @@ function tick(now) {
     if (sneaking) updatePractice('crouch');
     if (sprint.sprinting) updatePractice('sprint');
   }
-  if (!busy && !practice && !room && challenge.push) move(0, challenge.push * dt);
-  if (!busy && !practice && !room && challenge.damage && now >= nextTerrainHit) {
+  if (!busy && !practice && !room && !playerClimb && challenge.push) move(0, challenge.push * dt);
+  if (!busy && !practice && !room && !playerClimb && challenge.damage && now >= nextTerrainHit) {
     nextTerrainHit = now + 1100;
     const shield = usingFruit('ward', now) ? (fruitEffect.awakened ? .33 : .5) :
       usingFruit('dawn', now) && fruitEffect.awakened ? .5 : 1;
@@ -1714,7 +2020,7 @@ function tick(now) {
     persist().catch(error => message('Save failed. ' + error.message));
   }
   if (!busy && !practice && !room) autoWildSpawn(now);
-  if (!busy && !practice && !room) { collectSeed(); collectTreasureMap(); collectFruit(); }
+  if (!busy && !practice && !room && !practiceFight) { collectSeed(); collectTreasureMap(); collectFruit(); updateRescue(); }
   const movingSloths = now < conquerorUntil ? sloths.filter(sloth => !(now < sloth.conquerorStun)) : sloths;
   if (!busy && !practice && !room) runWildSloths(active, movingSloths, now, dt, cell, clearPath, sneaking || usingFruit('veil', now) || now < hakiUntil || (target && active.food?.some(Boolean)));
   if (!busy && !practice && !room) playWildSlothSound(now, c, s);
@@ -1723,7 +2029,11 @@ function tick(now) {
     usingFruit('dawn', now) && fruitEffect.awakened ? .5 : 1;
   const damageScale = difficultyFor(active).damage * (now < itemWardUntil ? .5 : 1) * (hasSkill(active, 'thick-bark') ? .75 : 1) * fruitShield * (now < conquerorUntil ? .20 : now < hakiUntil ? .35 : 1);
   const bossDamage = !busy ? tickBoss(boss, active, now) : 0;
-  if (bossDamage) {
+  if (bossDamage && practiceFight) {
+    practiceFight.hits++;
+    renderCampActivities();
+    message('Practice hit. Look for the follow-up, then move back in.');
+  } else if (bossDamage) {
     const damage = Math.max(1, Math.round(bossDamage * damageScale));
     active.health -= damage;
     if (active.health <= 0) {
@@ -1737,7 +2047,7 @@ function tick(now) {
     hurtUntil = now + 180;
     persist().catch(error => message('Save failed. ' + error.message));
   }
-  const hit = busy || practice || room ? null : wildAttack(active, movingSloths, now, clearPath, damageScale);
+  const hit = busy || practice || room || practiceFight || climbHeight > .7 ? null : wildAttack(active, movingSloths, now, clearPath, damageScale);
   if (hit) {
     if (hit.respawned) { resetSprint(); resetView(); }
     hurtUntil = now + 180;
@@ -1755,6 +2065,7 @@ function tick(now) {
   const observed = sightingTarget || (target?.boss ? null : target);
   if (!busy && !practice && !room && observed && recordSighting(active, observed.kind)) {
     renderWildlife();
+    renderContracts();
     renderCampaign();
     if (sightingTarget) message('Logged ' + varieties[observed.kind][0] + ' in the wildlife journal.');
     persist().catch(error => message('Could not save your sighting. ' + error.message));
@@ -1858,7 +2169,7 @@ function swingSword() {
   if (now - lastSwing < swordRecovery(now)) return;
   lastSwing = now;
   if (room) {
-    if (room.mode === 'duel' && room.peer && !room.result) room.attack = true;
+    if ((room.mode === 'duel' || room.pvp) && room.peer && !room.result) room.attack = true;
     return;
   }
   if (practice) {
@@ -1875,6 +2186,19 @@ function swingSword() {
     const power = blade.hits + (now < conquerorUntil ? 2 : Number(now < hakiUntil)) + Number(usingFruit('spark', now) && fruitEffect.awakened);
     boss.health = Math.max(0, boss.health - power);
     if (boss.health > 0) { message(boss.name + ' · ' + boss.health + ' HP left.'); return; }
+    if (practiceFight) {
+      boss.health = Math.ceil(boss.maxHealth / 2);
+      message('Good opening. Keep practicing or select End boss practice.');
+      return;
+    }
+    if (active.sword === 1) active.brambleBossWin = true;
+    if (boss.rematch) {
+      const earned = active.rematchWins ??= [];
+      const unlocked = !earned.includes(active.level);
+      if (unlocked) earned.push(active.level);
+      saveUpdate(unlocked ? 'Rematch won. Unlocked ' + crests[active.level] + '.' : 'Rematch won again.');
+      return;
+    }
     if (boss.campaignChapter === null) (active.bossWins ??= []).push(active.level);
     else (active.campaignBossWins ??= []).push(boss.campaignChapter);
     const payout = Math.min(10000 - active.coins, boss.reward);
@@ -1882,6 +2206,7 @@ function swingSword() {
     saveUpdate(boss.name + ' defeated · +' + payout + ' coins and 1 skill point.');
     return;
   }
+  if (practiceFight) return;
   if (!target || !canEncounter(active, target)) {
     message('Get close to a wild sloth and aim at it to swing the sword.');
     return;
@@ -1927,7 +2252,7 @@ async function startRoom(action, payload) {
 function showRoomStatus() {
   const panel = byId('roomReport');
   const text = room.result ? (room.result === 'win' ? 'You won the duel!' : 'You lost the duel.') :
-    room.peer ? room.peer.name + (room.mode === 'duel' ? ' · ' + room.peer.health + ' HP' : ' joined your world.') :
+    room.peer ? room.peer.name + (room.mode === 'duel' || room.pvp ? ' · ' + room.peer.health + ' HP' : ' · Friendly exploration') :
     'Waiting for a friend · Room ' + room.code;
   if (panel.textContent !== text) panel.textContent = text;
 }
@@ -1947,6 +2272,16 @@ function syncRoom(now) {
       active.y = state.player.y;
     }
     const previousHealth = active.health;
+    const respawned = state.player.respawns > (current.player.respawns || 0);
+    if (state.peer && current.peer && Math.hypot(state.peer.x - current.peer.x, state.peer.y - current.peer.y) > .02) {
+      current.peerMovingUntil = performance.now() + 260;
+    }
+    if (respawned) {
+      Object.assign(active, { x: state.player.x, y: state.player.y });
+      resetView();
+      resetSprint();
+      message('You were knocked out and returned to camp.');
+    }
     Object.assign(current, state);
     active.health = state.player.health;
     if (previousHealth > active.health) hurtUntil = performance.now() + 180;
@@ -1961,7 +2296,7 @@ function syncRoom(now) {
   });
 }
 
-byId('hostExplore').addEventListener('click', () => startRoom('create', { mode: 'explore' }));
+byId('hostExplore').addEventListener('click', () => startRoom('create', { mode: 'explore', pvp: byId('roomPvp').checked }));
 byId('hostDuel').addEventListener('click', () => startRoom('create', { mode: 'duel' }));
 byId('roomJoin').addEventListener('submit', event => {
   event.preventDefault();
@@ -2052,13 +2387,45 @@ binocularToggle.addEventListener('click', () => {
 
 function resetView() {
   setBinoculars(false);
-  eyeHeight -= jumpHeight;
+  eyeHeight -= jumpHeight + climbHeight;
+  climbHeight = 0;
+  playerClimb = null;
   pitch = jumpHeight = jumpVelocity = 0;
   horizon = screenCenter;
 }
 
+function togglePlayerClimb() {
+  if (!active || room || practice || practiceFight || busy || jumpHeight || jumpVelocity) return;
+  if (playerClimb) {
+    playerClimb.direction *= -1;
+    return;
+  }
+  const trunk = nearbyClimbableTree(active, cell);
+  if (!trunk) {
+    message('Move closer to a tree trunk to climb.');
+    return;
+  }
+  resetSprint();
+  playerClimb = { direction: 1 };
+  const away = Math.atan2(active.y - trunk.y - .5, active.x - trunk.x - .5);
+  active.angle = away;
+}
+
+function updatePlayerClimb(dt) {
+  if (!playerClimb) return;
+  climbHeight = climbElevation(climbHeight, playerClimb.direction, dt);
+  if (climbHeight === 0 && playerClimb.direction < 0) playerClimb = null;
+}
+
+for (const id of ['climbPlayer', 'touchClimb']) {
+  byId(id).addEventListener('click', () => {
+    togglePlayerClimb();
+    canvas.focus({ preventScroll: true });
+  });
+}
+
 function jump() {
-  if (active && !busy && !jumpHeight && !jumpVelocity) {
+  if (active && !busy && !playerClimb && !jumpHeight && !jumpVelocity) {
     const onlineDawn = room && Date.now() < room.player.effectUntil && fruits[room.player.fruit]?.effect === 'dawn';
     jumpVelocity = onlineDawn ? 4.5 : usingFruit('dawn', performance.now()) ? (fruitEffect.awakened ? 5.3 : 4.5) : 3.2;
   }
@@ -2116,9 +2483,10 @@ for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
 
 document.addEventListener('keydown', event => {
   if (sceneDialog.open || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || !active || byId('play').hidden || ['SELECT', 'INPUT'].includes(document.activeElement?.tagName) || (event.code === 'Space' && document.activeElement?.tagName === 'BUTTON')) return;
-  if (!/^(Key[WASDE]|Arrow(Left|Right|Up|Down)|Shift(Left|Right)|Space|KeyF|KeyQ|KeyB|KeyR|KeyH|BracketLeft|BracketRight)$/.test(event.code)) return;
+  if (!/^(Key[WASDEC]|Arrow(Left|Right|Up|Down)|Shift(Left|Right)|Space|KeyF|KeyQ|KeyB|KeyR|KeyH|BracketLeft|BracketRight)$/.test(event.code)) return;
   event.preventDefault();
   if (event.code === 'Space' && !event.repeat) jump();
+  if (event.code === 'KeyC' && !event.repeat) togglePlayerClimb();
   if (event.code === 'KeyQ' && !event.repeat) tame();
   if (event.code === 'KeyH' && !event.repeat) {
     if (event.shiftKey) activateConqueror();
@@ -2240,7 +2608,7 @@ function nearbyThreat() {
 }
 
 byId('campReturn').addEventListener('click', () => {
-  if (!active || busy) return;
+  if (!active || busy || rescue?.escorting) return;
   if (nearbyThreat()) {
     message('Move away from the attacking sloth before returning to camp.');
     return;
