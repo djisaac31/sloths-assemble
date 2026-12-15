@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Play | Sloths Assemble</title>
-  <link rel="stylesheet" href="/game.css?v=83">
+  <link rel="stylesheet" href="/game.css?v=84">
   <link rel="stylesheet" href="/menu.css?v=63">
-  <script type="module" src="/game.js?v=83"></script>
+  <script type="module" src="/game.js?v=84"></script>
 </head>
 <body>
   <main>
@@ -51,6 +51,7 @@
           <select id="roomLoadout"></select>
           <label><input id="roomPvp" type="checkbox" checked> Allow sword combat in shared worlds</label>
           <button type="button" id="hostExplore">Host shared world</button>
+          <button type="button" id="resumeSharedWorld">Resume saved shared world</button>
           <button type="button" id="hostDuel">Host 1v1 duel</button>
           <form id="roomJoin">
             <label for="roomCode">Room code</label>
@@ -81,6 +82,7 @@
       <div class="room-only room-invite">
         <span>Room code <strong id="activeRoomCode"></strong></span>
         <button type="button" id="copyRoomCode">Copy code</button>
+        <button type="button" id="saveSharedWorld" hidden>Save shared world</button>
         <span id="roomCopyStatus" role="status"></span>
       </div>
       <p class="room-only" id="roomReport" role="status"></p>
@@ -253,7 +255,7 @@
       </div>
       <p id="chestLoot" class="chest-loot" role="status" hidden></p>
       <p id="gameStatus" role="status"></p>
-      <p class="adventure-only" id="bossStatus" role="status"></p>
+      <p id="bossStatus" role="status"></p>
       <p class="adventure-only" id="binocularStatus" role="status"></p>
       <p class="adventure-only" id="playerClimbStatus" role="status"></p>
       <p class="adventure-only" id="climbStatus" aria-live="polite"></p>

@@ -164,7 +164,7 @@ async function handleApi(req, res, pathname) {
     return sendJson(res, 503, { error: 'This server is in guest mode. Online accounts and battles require an account server.' });
   }
   if (pathname.startsWith('/api/first-person/')) {
-    return firstPersonApi({ req, res, pathname, session: sessionFromRequest(req), sendJson, readBody, allowedOrigin, readUsers });
+    return firstPersonApi({ req, res, pathname, session: sessionFromRequest(req), sendJson, readBody, allowedOrigin, readUsers, updateUsers });
   }
   if (pathname.startsWith('/api/battle/')) {
     return battleApi({ req, res, pathname, session: sessionFromRequest(req), sendJson, readBody, readUsers, allowedOrigin, recordResult: leaderboard.record });

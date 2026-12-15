@@ -339,3 +339,7 @@ select { font: inherit; padding: .45rem; }
 }
 
 .chest-loot { padding: .7rem 1rem; border: 1px solid #d6aa54; border-radius: .6rem; background: #fff1bd; color: #472e16; font-weight: 750; }
+
+@media (max-width: 760px), (pointer: coarse) {
+  #play.room-mode.shared-exploration #touchOffer { display: flex; }
+}

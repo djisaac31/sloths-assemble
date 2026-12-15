@@ -24,7 +24,7 @@ import { buildDuelMap } from './room-layout.mjs?v=68';
 
 import { equippedSword } from './swords.mjs?v=69';
 
-import { createBoss, tickBoss } from './biome-bosses.mjs?v=79';
+import { createBoss, tickBoss } from './biome-bosses.mjs?v=84';
 
 import { campaignChapter, chapterTitles, chapterBiome, campaignFights } from './campaign.mjs?v=75';
 
@@ -269,7 +269,8 @@ function scaleBossDifficulty(enemy) {
 }
 
 function activeBoss() {
-  if (room || practice) return null;
+  if (room) return room.boss;
+  if (practice) return null;
   const chapter = active.campaignChapters?.length ?? 0;
   if (chapterBiome[chapter] === active.level && campaignFights[chapter] && !active.campaignBossWins?.includes(chapter)) {
     return scaleBossDifficulty(createBoss(active.level, campaignFights[chapter], chapter));
@@ -1275,7 +1276,7 @@ function renderExploreTools(now) {
   const bossDistance = boss ? Math.hypot(boss.x - active.x, boss.y - active.y) : Infinity;
   const bossText = boss && boss.health ? bossDistance < 9 ?
     boss.name + ' · ' + boss.health + '/' + boss.maxHealth + ' HP' +
-      (boss.attackAt ? ' · Attack incoming! Back away.' : boss.health <= boss.maxHealth / 2 ? ' · Enraged' : '') :
+      (boss.attackAt ? ' · ' + boss.attackName + ' incoming! Back away.' : boss.health <= boss.maxHealth / 2 ? ' · Enraged' : '') :
     'Boss trail · ' + boss.name + ' is ' + compassDirection(active, boss) + '.' :
     active.bossWins?.includes(active.level) ? 'Biome boss defeated.' : '';
   if (bossStatus.textContent !== bossText) bossStatus.textContent = bossText;
@@ -1759,7 +1760,7 @@ function draw(now) {
       continue;
     }
     drawSloth(sprite, depths, now);
-    if (sprite.sloth.rescue || sprite.sloth.shared) continue;
+    if (sprite.sloth.rescue) continue;
     if (sprite.sloth.boss && sprite.sloth.attackAt) {
       const col = Math.round(sprite.screen);
       if (col >= 0 && col < width && sprite.distance < depths[col]) {
@@ -1780,7 +1781,7 @@ function draw(now) {
         sprite.distance >= depths[width / 2] || Math.abs(sprite.screen - width / 2) >= scale * .31) continue;
     const range = Math.hypot(sprite.sloth.x - active.x, sprite.sloth.y - active.y);
     if (range <= 2.9 && elevation <= .08) target = sprite.sloth;
-    if (binoculars && range <= 15 && !sprite.sloth.boss) sightingTarget = sprite.sloth;
+    if (binoculars && range <= 15 && !sprite.sloth.boss && !sprite.sloth.shared) sightingTarget = sprite.sloth;
   }
   const binocularStatus = byId('binocularStatus');
   const observedLabel = sightingTarget ?
@@ -1899,6 +1900,16 @@ function draw(now) {
     ctx.font = 'bold 16px system-ui';
     ctx.textAlign = 'center';
     ctx.fillText(target.name + ' · ' + target.health + '/' + target.maxHealth + ' HP', width / 2, 38);
+    return;
+  }
+  if (target?.shared) {
+    ctx.font = 'bold 15px system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#172839dc';
+    ctx.fillRect(width / 2 - 180, 14, 360, 50);
+    ctx.fillStyle = '#fff4dc';
+    ctx.fillText(varieties[target.kind][0] + ' · ' + target.health + ' HP', width / 2, 33);
+    ctx.fillText(target.hits + '/' + trustNeeded(target.kind) + ' trust · Offer camp food', width / 2, 52);
     return;
   }
   if (target) {
@@ -2034,7 +2045,7 @@ function tick(now) {
   const fruitShield = usingFruit('ward', now) ? (fruitEffect.awakened ? .33 : .5) :
     usingFruit('dawn', now) && fruitEffect.awakened ? .5 : 1;
   const damageScale = difficultyFor(active).damage * (now < itemWardUntil ? .5 : 1) * (hasSkill(active, 'thick-bark') ? .75 : 1) * fruitShield * (now < conquerorUntil ? .20 : now < hakiUntil ? .35 : 1);
-  const bossDamage = !busy ? tickBoss(boss, active, now) : 0;
+  const bossDamage = !busy && !room ? tickBoss(boss, active, now) : 0;
   if (bossDamage && practiceFight) {
     practiceFight.hits++;
     renderCampActivities();
@@ -2121,7 +2132,12 @@ byId('nextFood').addEventListener('click', () => cycleFood(1));
 
 function tame() {
   if (target?.boss) { message('Biome bosses are battle encounters.'); return; }
-  if (busy || !active || practice || room) return;
+  if (busy || !active || practice) return;
+  if (room) {
+    if (room.mode === 'explore' && target?.shared) room.offer = target.id;
+    else if (room.mode === 'explore') message('Aim at a nearby wild sloth and offer camp food.');
+    return;
+  }
   const selector = byId('tameFood');
   if (selector.value === '') {
     message('Harvest food in the Garden or buy a pack in the Battle Shop.');
@@ -2175,7 +2191,9 @@ function swingSword() {
   if (now - lastSwing < swordRecovery(now)) return;
   lastSwing = now;
   if (room) {
-    if ((room.mode === 'duel' || room.pvp) && room.peer && !room.result) room.attack = true;
+    if (room.mode === 'explore' && (target?.shared || target?.boss)) {
+      room.attack = { slothId: target.shared ? target.id : undefined, boss: Boolean(target.boss) };
+    } else if ((room.mode === 'duel' || room.pvp) && room.peer && !room.result) room.attack = true;
     return;
   }
   if (practice) {
@@ -2257,10 +2275,13 @@ async function startRoom(action, payload) {
 
 function showRoomStatus() {
   const panel = byId('roomReport');
+  byId('play').classList.toggle('shared-exploration', room.mode === 'explore');
+  byId('saveSharedWorld').hidden = !room.host || room.mode !== 'explore';
   const text = room.result ? (room.result === 'win' ? 'You won the duel!' : 'You lost the duel.') :
     room.peer ? room.peer.name + (room.mode === 'duel' || room.pvp ? ' · ' + room.peer.health + ' HP' : ' · Friendly exploration') :
     'Waiting for a friend · Room ' + room.code;
-  if (panel.textContent !== text) panel.textContent = text;
+  const progress = room.mode === 'explore' ? ' · ' + room.tamedCount + ' tamed · ' + room.defeated + ' defeated' : '';
+  if (panel.textContent !== text + progress) panel.textContent = text + progress;
 }
 
 function syncRoom(now) {
@@ -2269,9 +2290,11 @@ function syncRoom(now) {
   nextRoomSync = now + 145;
   const current = room;
   const { x, y, angle } = active;
-  const attack = Boolean(current.attack), power = Boolean(current.power);
+  const attack = current.attack, offer = current.offer, power = Boolean(current.power);
   current.attack = current.power = false;
-  roomRequest('sync', { code: current.code, x, y, angle, attack, power }).then(state => {
+  current.offer = undefined;
+  roomRequest('sync', { code: current.code, x, y, angle, attack: Boolean(attack), power,
+    boss: attack?.boss, slothId: (attack ? attack.slothId : offer), offer: !attack && offer !== undefined }).then(state => {
     if (room !== current) return;
     if (Math.hypot(x - state.player.x, y - state.player.y) > .05) {
       active.x = state.player.x;
@@ -2289,6 +2312,8 @@ function syncRoom(now) {
       message('You were knocked out and returned to camp.');
     }
     Object.assign(current, state);
+    boss = state.boss;
+    if (state.notice) message(state.notice);
     active.health = state.player.health;
     if (previousHealth > active.health) hurtUntil = performance.now() + 180;
     if (previousHealth !== active.health) renderHealth();
@@ -2301,6 +2326,20 @@ function syncRoom(now) {
     if (room === current) roomSyncing = false;
   });
 }
+
+byId('resumeSharedWorld').addEventListener('click', () => startRoom('resume', {}));
+byId('saveSharedWorld').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  const current = room;
+  if (!current) return;
+  button.disabled = true;
+  try {
+    await roomRequest('save', { code: current.code });
+    if (room === current) byId('roomCopyStatus').textContent = 'Shared world saved to your account.';
+  } catch (error) {
+    if (room === current) byId('roomCopyStatus').textContent = error.message;
+  } finally { button.disabled = false; }
+});
 
 byId('hostExplore').addEventListener('click', () => startRoom('create', { mode: 'explore', pvp: byId('roomPvp').checked }));
 byId('hostDuel').addEventListener('click', () => startRoom('create', { mode: 'duel' }));
