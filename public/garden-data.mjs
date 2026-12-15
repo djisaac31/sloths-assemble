@@ -1,4 +1,4 @@
-import { seedBalance } from './biome-goals.mjs?v=47';
+import { seedBalance } from './biome-goals.mjs?v=83';
 import { foods, rarityOrder, varieties } from './world-data.mjs?v=49';
 
 export const growthMs = 8000;

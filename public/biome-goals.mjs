@@ -15,8 +15,21 @@ export function challengeMet(world, level) {
   return foundSeeds(world, level) >= goal.seeds && (world.rolls?.[level] || 0) >= goal.rolls;
 }
 
+export const seedsPerTreasureChest = 2;
+
+export function openTreasureChest(world, level) {
+  if (!biomeGoals[level] || world.openedTreasureChests?.includes(level)) return [];
+  (world.openedTreasureChests ??= []).push(level);
+  const items = [seedsPerTreasureChest + ' Garden Seeds'];
+  if (!world.treasureMaps?.includes(level)) {
+    (world.treasureMaps ??= []).push(level);
+    items.push('Treasure Map');
+  }
+  return items;
+}
+
 export function seedBalance(world) {
   const found = (world.seedsFound || []).reduce((total, sites) => total + sites.length, 0);
   const planted = [world.garden, ...(world.garden?.pots || [])].filter(pot => pot?.seeded).length;
-  return found - planted;
+  return found + (world.openedTreasureChests?.length ?? 0) * seedsPerTreasureChest - planted;
 }

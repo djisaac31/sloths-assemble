@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Play | Sloths Assemble</title>
-  <link rel="stylesheet" href="/game.css?v=82">
+  <link rel="stylesheet" href="/game.css?v=83">
   <link rel="stylesheet" href="/menu.css?v=63">
-  <script type="module" src="/game.js?v=82"></script>
+  <script type="module" src="/game.js?v=83"></script>
 </head>
 <body>
   <main>
@@ -251,6 +251,7 @@
         <button class="adventure-only desktop-help" type="button" id="tame">Offer Food</button>
         <button type="button" id="sword" class="desktop-help">Swing Sword</button>
       </div>
+      <p id="chestLoot" class="chest-loot" role="status" hidden></p>
       <p id="gameStatus" role="status"></p>
       <p class="adventure-only" id="bossStatus" role="status"></p>
       <p class="adventure-only" id="binocularStatus" role="status"></p>
@@ -264,7 +265,7 @@
       <button id="restCamp" type="button">Rest until nightfall or sunrise</button>
       <p><strong id="coins"></strong></p>
       <p><a id="targetFoodLink" data-save-world href="/shop.html" hidden>Find food</a></p>
-      <details><summary>Minimap legend</summary><p>Yellow square: camp. Pink: seeds. Orange: wild spawn. Gold: rare sloth tracks. Blue: waypoint. Gray: rock formations. Red triangle: biome boss. Gold square: treasure map. Colored dots: mapped fruits. Teal: blocked shortcut. Tap a clear tile to place a waypoint.</p></details>
+      <details><summary>Minimap legend</summary><p>Yellow square: camp. Pink: seeds. Orange: wild spawn. Gold: rare sloth tracks. Blue: waypoint. Gray: rock formations. Red triangle: biome boss. Gold square: treasure chest. Colored dots: mapped fruits. Teal: blocked shortcut. Tap a clear tile to place a waypoint.</p></details>
       <details><summary>Field report</summary><p id="fieldReport"></p></details>
       <h2>Sloth collection <span id="count"></span></h2>
       <ul id="collection"></ul>

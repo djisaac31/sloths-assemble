@@ -337,3 +337,5 @@ select { font: inherit; padding: .45rem; }
 @media (max-width: 760px), (pointer: coarse) {
   #touchClimb { grid-column: 1; grid-row: 2; background: #355a46; }
 }
+
+.chest-loot { padding: .7rem 1rem; border: 1px solid #d6aa54; border-radius: .6rem; background: #fff1bd; color: #472e16; font-weight: 750; }

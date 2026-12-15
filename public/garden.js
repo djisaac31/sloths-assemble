@@ -1,6 +1,6 @@
-import { seedBalance } from './biome-goals.mjs?v=47';
+import { seedBalance } from './biome-goals.mjs?v=83';
 import { api, foods, guestKey, loadWorlds } from './world-data.mjs?v=49';
-import { foodPower, gardenStatus, harvestGarden, harvestAllPots, gardenPots, buyGardenPot, emptyPot, plantGardenPot, potPrice, potLimit } from './garden-data.mjs?v=56';
+import { foodPower, gardenStatus, harvestGarden, harvestAllPots, gardenPots, buyGardenPot, emptyPot, plantGardenPot, potPrice, potLimit } from './garden-data.mjs?v=83';
 
 const byId = id => document.getElementById(id);
 const select = byId('gardenWorld');

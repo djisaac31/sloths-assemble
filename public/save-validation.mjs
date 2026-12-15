@@ -50,6 +50,8 @@ export function validWorld(world, catalogue, garden, maps, goals, skills, powers
         goals.challengeMet(world, level)))) &&
     (world.campRewards === undefined || validBiomeList(world.campRewards, catalogue.levels.length)) &&
     (world.shortcuts === undefined || validBiomeList(world.shortcuts, catalogue.levels.length)) &&
+    (world.openedTreasureChests === undefined || (validBiomeList(world.openedTreasureChests, catalogue.levels.length) &&
+      world.openedTreasureChests.every(level => world.treasureMaps?.includes(level)))) &&
     (world.treasureMaps === undefined || (validBiomeList(world.treasureMaps, catalogue.levels.length) &&
       world.treasureMaps.every(level => level <= catalogue.unlockedLevel(world)))) &&
     (world.bossWins === undefined || (validBiomeList(world.bossWins, catalogue.levels.length) &&

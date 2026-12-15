@@ -3,7 +3,7 @@ import { canopyHeight, climbElevation, nearbyClimbableTree } from './player-clim
 import { rescueSite, recruitRescue, sanctuaryUpgrades, buySanctuaryUpgrade } from './camp-activities.mjs';
 import { campContracts, claimContract, companionProfile, crests, feedCompanion, makeRematch } from './sanctuary.mjs';
 import { exportWorlds, readWorldBackup } from './world-backups.mjs';
-import { biomeGoals, challengeMet, foundSeeds, seedBalance } from './biome-goals.mjs?v=47';
+import { biomeGoals, challengeMet, foundSeeds, seedBalance, openTreasureChest } from './biome-goals.mjs?v=83';
 import { buildBiomeMap, findTrailShortcut, nextSeedStep } from './biome-map.mjs?v=66';
 import { campQuest, claimCampQuest, recordSighting, sightings } from './camp-progress.mjs?v=56';
 import { forestArt, shadedSloth } from './forest-art.mjs?v=64.1';
@@ -652,7 +652,7 @@ function companionHint() {
   const seeds = active.seedsFound?.[active.level] ?? [];
   const spots = profile.role === 0 ? seedTiles.flatMap(([x, y], index) =>
     seeds.includes(index) ? [] : [{ x: x + .5, y: y + .5 }]) :
-    profile.role === 1 ? [treasureMapLocation(), ...fruitLocations()].filter(Boolean) :
+    profile.role === 1 ? [treasureChestLocation(), ...fruitLocations()].filter(Boolean) :
     wildSpawns.filter(sloth => canEncounter(active, sloth) && !['Common', 'Uncommon'].includes(varieties[sloth.kind][2]))
       .flatMap(sloth => sloth.tracks?.slice(-1).filter(track => performance.now() - track.at <= 26000) ?? []);
   let closest, distance = 25;
@@ -1060,17 +1060,21 @@ function fruitLocations() {
     (spot.index !== 7 || foundSeeds(active, level) >= 3));
 }
 
-function treasureMapLocation() {
-  if (practice || room || !active || active.treasureMaps?.includes(active.level)) return null;
+function treasureChestLocation() {
+  if (practice || room || !active || active.openedTreasureChests?.includes(active.level)) return null;
   return { x: 7.5 + active.level * 2, y: 3.5 };
 }
 
-function collectTreasureMap() {
-  const spot = treasureMapLocation();
+function collectTreasureChest() {
+  const spot = treasureChestLocation();
   if (!spot || Math.hypot(active.x - spot.x, active.y - spot.y) >= .65) return;
-  (active.treasureMaps ??= []).push(active.level);
+  const items = openTreasureChest(active, active.level);
+  if (!items.length) return;
+  const loot = byId('chestLoot');
+  loot.hidden = false;
+  loot.textContent = 'Treasure chest opened · ' + items.join(' · ');
   seedRouteKey = null;
-  saveUpdate('Found a treasure map for ' + levels[active.level][0] + '. Follow the fruit compass and colored minimap markers.');
+  saveUpdate('Chest rewards added to your inventory.');
 }
 
 function collectFruit() {
@@ -1138,6 +1142,7 @@ function saveUpdate(text) {
 }
 
 function enter(world) {
+  byId('chestLoot').hidden = true;
   active = world;
   fruitEffect = null;
   itemWardUntil = 0;
@@ -1320,7 +1325,7 @@ function renderExploreTools(now) {
   const x = Math.floor(active.x), y = Math.floor(active.y);
   const found = active.seedsFound?.[active.level] || [];
   const hasMap = active.treasureMaps?.includes(active.level);
-  const goldMap = treasureMapLocation();
+  const goldMap = treasureChestLocation();
   const fruitSites = fruitLocations();
   const key = x + ',' + y + ':' + found.length + ':' + (hasMap ? fruitSites.length : 'map');
   if (key !== seedRouteKey) {
@@ -1336,7 +1341,7 @@ function renderExploreTools(now) {
     : 'All seeds found here';
   const trail = byId('treasureCompass');
   const treasureText = treasureRoute ?
-    (goldMap ? 'Treasure map ' : 'Fruit ') +
+    (goldMap ? 'Treasure chest ' : 'Fruit ') +
       compassDirection(active, { x: treasureRoute.step.x + .5, y: treasureRoute.step.y + .5 }) +
       ' · ' + treasureRoute.distance + ' tiles by trail' :
     hasMap && active.level === 3 && foundSeeds(active, 3) < 3 && !active.fruits?.includes(7)
@@ -1798,7 +1803,7 @@ function draw(now) {
     ctx.fillStyle = '#f196ff';
     ctx.fillRect(screen - mark / 2, Math.min(height - 8, horizon + focal / distance * (eyeHeight - .28)), mark, mark);
   });
-  const scroll = treasureMapLocation();
+  const scroll = treasureChestLocation();
   if (scroll) {
     const dx = scroll.x - active.x, dy = scroll.y - active.y;
     const distance = dx * c + dy * s;
@@ -1807,11 +1812,12 @@ function draw(now) {
       if (col >= 0 && col < width && distance < depths[col]) {
         const size = Math.max(4, Math.min(20, focal / distance * .055));
         const y = horizon + focal / distance * (eyeHeight - .22) + Math.sin(now / 260) * 2;
-        ctx.fillStyle = '#ffd36e';
-        ctx.fillRect(col - size / 2, y - size / 2, size, size);
-        ctx.fillStyle = '#976133';
-        ctx.fillRect(col - size * .29, y - size * .16, size * .58, Math.max(1, size * .13));
-        ctx.fillRect(col - size * .29, y + size * .12, size * .43, Math.max(1, size * .13));
+        ctx.fillStyle = '#603a22';
+        ctx.fillRect(col - size * .7, y - size * .47, size * 1.4, size * .88);
+        ctx.fillStyle = '#c98642';
+        ctx.fillRect(col - size * .65, y - size * .43, size * 1.3, size * .36);
+        ctx.fillStyle = '#ffe086';
+        ctx.fillRect(col - size * .12, y - size * .09, size * .24, size * .33);
       }
     }
   }
@@ -2020,7 +2026,7 @@ function tick(now) {
     persist().catch(error => message('Save failed. ' + error.message));
   }
   if (!busy && !practice && !room) autoWildSpawn(now);
-  if (!busy && !practice && !room && !practiceFight) { collectSeed(); collectTreasureMap(); collectFruit(); updateRescue(); }
+  if (!busy && !practice && !room && !practiceFight) { collectSeed(); collectTreasureChest(); collectFruit(); updateRescue(); }
   const movingSloths = now < conquerorUntil ? sloths.filter(sloth => !(now < sloth.conquerorStun)) : sloths;
   if (!busy && !practice && !room) runWildSloths(active, movingSloths, now, dt, cell, clearPath, sneaking || usingFruit('veil', now) || now < hakiUntil || (target && active.food?.some(Boolean)));
   if (!busy && !practice && !room) playWildSlothSound(now, c, s);
