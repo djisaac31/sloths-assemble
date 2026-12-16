@@ -1,0 +1,33 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Connect Gaming Universe</title><link rel="stylesheet" href="/game.css">
+<main><section><h2>Sloths Assemble · Gaming Universe</h2>
+<p id="note">Checking your account…</p>
+<form hidden><label>Username <input name="username" required pattern="[a-zA-Z0-9_]{3,20}" autocomplete="username"></label>
+<label>Password <input type="password" name="password" required minlength="8" maxlength="128"></label>
+<button value="login">Log in</button><button value="signup">Create new account</button></form>
+<p>Connecting lets Gaming Universe use your player name and save game progress and favorites. Your Sloths worlds and password stay here. The connection lasts up to 12 hours. Sign out of Sloths separately on shared devices.</p>
+<button hidden id="allow">Connect</button><p role="status" id="problem"></p></section></main>
+<script>
+const hub='https://stormy-tropic-czw3.here.now',form=document.querySelector('form');
+function show(name){
+ form.hidden=!!name;allow.hidden=!name;
+ note.textContent=name?'Playing as '+name:'Use your Sloths account or create one. Choose a new password if you previously used a local profile.';
+}
+async function request(path,data){
+ const r=await fetch('/api/'+path,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{});
+ const result=await r.json();if(!r.ok)throw Error(result.error);return result
+}
+form.onsubmit=async e=>{
+ e.preventDefault();problem.textContent='';
+ try{show((await request(e.submitter.value,Object.fromEntries(new FormData(form)))).user.username);form.reset()}
+ catch(err){problem.textContent=err.message}
+};
+allow.onclick=async()=>{
+ try{
+ if(!opener||opener.closed)throw Error('Open this window from Gaming Universe.');
+ opener.postMessage({kind:'universe',grant:await request('universe/connect',{})},hub);
+ window.close()
+ }catch(err){problem.textContent=err.message}
+};
+request('me').then(data=>show(data.user?.username)).catch(err=>problem.textContent=err.message)
+</script></html>

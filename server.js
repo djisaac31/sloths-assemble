@@ -56,12 +56,14 @@ function sendJson(res, status, value) {
   res.end(body);
 }
 
-function readBody(req) {
+function readBody(req, limit = 16_384) {
   return new Promise((resolve, reject) => {
     let body = '';
+    req.setEncoding('utf8');
     req.on('data', chunk => {
+      if (body.length > limit) return;
       body += chunk;
-      if (body.length > 16_384) reject(new Error('Request too large'));
+      if (body.length > limit) reject(new Error('Request too large'));
     });
     req.on('end', () => {
       try { resolve(JSON.parse(body || '{}')); } catch { reject(new Error('Invalid JSON')); }
@@ -147,6 +149,8 @@ function rateLimited(req) {
 }
 
 async function handleApi(req, res, pathname) {
+  if (pathname.startsWith('/api/universe/')) return require('./universe').universe(req,res,pathname,
+    {database,session:sessionFromRequest(req),readBody,sendJson,allowedOrigin});
   if (pathname === '/api/collectors' && req.method === 'GET') {
     if (GUEST_ONLY) return sendJson(res, 200, { local: true });
     const { collectors } = await import('./public/collectors.mjs');
