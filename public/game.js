@@ -33,18 +33,18 @@ import { difficulties, difficultyFor, campaignItems, campaignItemCount, rewardsF
 const byId = id => document.getElementById(id);
 const canvas = byId('view');
 const ctx = canvas.getContext('2d');
-const { width, height } = canvas;
+let { width, height } = canvas;
 const screenCenter = height / 2;
 let horizon = screenCenter;
 let pitch = 0, jumpHeight = 0, jumpVelocity = 0;
 const maxPitch = .61;
-const standardFocal = width * .75;
+let standardFocal = width * .75;
 let focal = standardFocal, binoculars = false, sightingTarget;
 const binocularToggle = byId('binocularToggle');
 const nightShade = ctx.createLinearGradient(0, 0, 0, height);
 nightShade.addColorStop(0, '#0b164cbb');
 nightShade.addColorStop(1, '#10162985');
-const lanternGlow = ctx.createRadialGradient(width / 2, horizon * 1.13, 30, width / 2, horizon * 1.13, width * .43);
+let lanternGlow = ctx.createRadialGradient(width / 2, horizon * 1.13, 30, width / 2, horizon * 1.13, width * .43);
 lanternGlow.addColorStop(0, '#ffdc783d');
 lanternGlow.addColorStop(1, '#ffdc7800');
 const limit = 12;
@@ -55,7 +55,7 @@ const touchKeys = new Map();
 let lookPointer = null, stickPointer = null;
 const moveStick = byId('moveStick');
 let stickX = 0, stickY = 0, stickSprinting = false;
-const forestFloor = createForestFloor(width, height);
+let forestFloor = createForestFloor(width, height);
 let shortcut, practice, room, boss;
 let rescue, practiceFight;
 let itemWardUntil = 0, currentScene = 0, sceneLine = 0;
@@ -69,7 +69,7 @@ fpsMeter.hidden = !params.has('fps');
 const slothSurfaces = new Map();
 let user, worlds = [], active, grid, sloths, target, seedTiles;
 const biomeArt = [];
-const depths = new Float32Array(width);
+let depths = new Float32Array(width);
 let seedRouteKey, seedRoute, treasureRoute;
 const maxActiveSpawns = 3;
 let rollTiles = [], wildSpawns = [], nextWildSpawn = Infinity;
@@ -1685,7 +1685,7 @@ function drawSky(art, cosine, sine) {
   ctx.drawImage(image, x - image.width / 2, y - image.height / 2);
 }
 
-const canopyShade = ctx.createRadialGradient(width * .53, height * .38, height * .18,
+let canopyShade = ctx.createRadialGradient(width * .53, height * .38, height * .18,
   width * .53, height * .38, width * .67);
 canopyShade.addColorStop(0, '#10282100');
 canopyShade.addColorStop(1, '#091d2455');
@@ -1969,8 +1969,8 @@ function draw(now) {
     ctx.fillStyle = '#172839dc';
     ctx.fillRect(width / 2 - 180, 14, 360, 50);
     ctx.fillStyle = '#fff4dc';
-    ctx.fillText(varieties[target.kind][0] + ' · ' + target.health + ' HP', width / 2, 33);
-    ctx.fillText(target.hits + '/' + trustNeeded(target.kind) + ' trust · Offer camp food', width / 2, 52);
+    ctx.fillText(varieties[target.kind][0] + ' · ' + target.health + ' HP', width / 2, 33, width - 8);
+    ctx.fillText(target.hits + '/' + trustNeeded(target.kind) + ' trust · Offer camp food', width / 2, 52, width - 8);
     return;
   }
   if (target) {
@@ -1984,10 +1984,10 @@ function draw(now) {
       return;
     }
     ctx.fillText(varieties[target.kind][0] + ' · ' + (isSkittish(target.kind) ? 'Skittish' : temperament(target.kind)) + ' · ' +
-      target.hits + '/' + trustNeeded(target.kind) + ' trust', width / 2, 31);
-    ctx.fillText('Needs food with at least +' + minimumFoodPower(target.kind) + ' trust', width / 2, 49);
+      target.hits + '/' + trustNeeded(target.kind) + ' trust', width / 2, 31, width - 8);
+    ctx.fillText('Needs food with at least +' + minimumFoodPower(target.kind) + ' trust', width / 2, 49, width - 8);
     const health = swordHealth(target);
-    ctx.fillText('Sword HP ' + health.remaining + '/' + health.max, width / 2, 66);
+    ctx.fillText('Sword HP ' + health.remaining + '/' + health.max, width / 2, 66, width - 8);
   }
 }
 
@@ -2455,7 +2455,7 @@ async function leaveWorld(destination) {
     cancelAnimationFrame(frame);
     if (document.pointerLockElement === canvas) document.exitPointerLock();
     resetInput();
-    viewport.classList.remove('expanded');
+    if (isImmersive()) toggleScreen();
     active = null;
     if (destination) {
       location.assign(destination);
@@ -2804,19 +2804,58 @@ byId('clearTrail').addEventListener('click', () => {
   canvas.focus();
 });
 const viewport = byId('viewport');
-byId('fullscreen').addEventListener('click', async () => {
+function isImmersive() {
+  return document.fullscreenElement === viewport || viewport.classList.contains('expanded');
+}
+function fitScreen() {
+  const full = isImmersive();
+  byId('fullscreen').textContent = full ? 'Exit full screen' : 'Full screen';
+  byId('screenTools').hidden = !full;
+  if (!full) {
+    viewport.classList.remove('showTools');
+    byId('screenTools').setAttribute('aria-expanded','false');
+  }
+  const next = full && viewport.clientHeight ?
+    Math.max(144, Math.min(1152, 2*Math.round(height*viewport.clientWidth/viewport.clientHeight/2))) : 640;
+  if (next === width) return;
+  canvas.width = width = next;
+  standardFocal = Math.min(480, Math.max(245, width*.9));
+  focal = standardFocal * (binoculars ? 1.92 : 1);
+  depths = new Float32Array(width);
+  forestFloor = createForestFloor(width,height);
+  if (active && grid) forestFloor.load(room ? 0 : active.level,grid.length,Boolean(room || practice));
+  lanternGlow = ctx.createRadialGradient(width/2,screenCenter*1.13,30,width/2,screenCenter*1.13,width*.43);
+  lanternGlow.addColorStop(0,'#ffdc783d');
+  lanternGlow.addColorStop(1,'#ffdc7800');
+  canopyShade = ctx.createRadialGradient(width*.53,height*.38,height*.18,width*.53,height*.38,width*.67);
+  canopyShade.addColorStop(0,'#10282100');
+  canopyShade.addColorStop(1,'#091d2455');
+}
+async function toggleScreen() {
   try {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else if (viewport.classList.contains('expanded')) viewport.classList.remove('expanded');
+    if (document.fullscreenElement === viewport) await document.exitFullscreen();
+    else if (isImmersive()) viewport.classList.remove('expanded');
     else if (viewport.requestFullscreen) await viewport.requestFullscreen();
     else viewport.classList.add('expanded');
   } catch {
-    viewport.classList.toggle('expanded');
+    if (!document.fullscreenElement) viewport.classList.add('expanded');
   }
-  byId('fullscreen').textContent = document.fullscreenElement || viewport.classList.contains('expanded') ? 'Exit full screen' : 'Full screen';
-});
-document.addEventListener('fullscreenchange', () => {
-  byId('fullscreen').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+  fitScreen();
+  if (active) canvas.focus({preventScroll:true});
+}
+byId('fullscreen').addEventListener('click',toggleScreen);
+byId('screenTools').onclick = event => {
+  event.currentTarget.setAttribute('aria-expanded',String(viewport.classList.toggle('showTools')));
+};
+document.addEventListener('fullscreenchange',fitScreen);
+window.addEventListener('resize',()=>{ if (isImmersive()) fitScreen(); });
+document.addEventListener('keydown',e=>{
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || !active || byId('play').hidden ||
+      glide.open || sceneDialog.open || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (e.code === 'KeyV' || (e.code === 'Escape' && viewport.classList.contains('expanded'))) {
+    e.preventDefault();
+    toggleScreen();
+  }
 });
 for (const button of document.querySelectorAll('[data-key]')) {
   const code = button.dataset.key;
