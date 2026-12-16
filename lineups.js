@@ -13,6 +13,7 @@ function resolveLineup(groups, worlds, limit, catalogue) {
       seen.add(key);
       members.push({ ...catalogue.slothStats(world, pick.id), pick: { world: pick.world, id: pick.id } });
     }
+    if (!catalogue.intactSquads(worlds, group)) return null;
     lineup.push(members);
   }
   return lineup;

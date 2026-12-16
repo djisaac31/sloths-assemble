@@ -98,20 +98,7 @@ async function saveResult(result, record) {
   }
 }
 
-function reinforce(room, now) {
-  for (const base of room.bases) {
-    if (room.units.some(unit => unit.side === base.side && unit.hp > 0)) {
-      base.reinforceAt = 0;
-      continue;
-    }
-    if (!base.reinforceAt) base.reinforceAt = now + 12_000;
-    if (now < base.reinforceAt) continue;
-    const template = room.reserve[base.side];
-    const index = room.units.findIndex(unit => unit.id === template.id);
-    room.units[index] = { ...template, hp: template.maxHp, cooldowns: {}, nextHit: now };
-    base.reinforceAt = 0;
-  }
-}
+const { startWorkers, harvest, revive } = require('./workers');
 
 function tick(room, now) {
   if (room.phase !== 'battle') return;
@@ -130,7 +117,7 @@ function tick(room, now) {
     const orderedEnemy = room.units.find(other => other.id === unit.target && other.hp > 0);
     const base = room.bases.find(entry => entry.side === unit.targetBase);
     const nearby = room.units.find(other => other.side !== unit.side && other.hp > 0 && distance(unit, other) <= 6);
-    const enemy = orderedEnemy || (!unit.goal && !base ? nearby : null);
+    const enemy = orderedEnemy || ((!unit.goal || unit.attackMove) && !base ? nearby : null);
     const goal = enemy || base || unit.goal;
     if (!goal) continue;
     const range = distance(unit, goal);
@@ -162,10 +149,10 @@ function tick(room, now) {
       unit.x += (goal.x - unit.x) * step / range;
       unit.y += (goal.y - unit.y) * step / range;
     } else {
-      unit.goal = null;
+      [unit.goal, unit.patrol] = [unit.patrol || null, unit.patrol ? unit.goal : null];
     }
   }
-  reinforce(room, now);
+  harvest(room, now);
 }
 
 setInterval(() => {
@@ -182,7 +169,7 @@ setInterval(() => {
 
 function snapshot(room, side) {
   return {
-    code: room.code, limit: room.limit, phase: room.phase, side, winner: room.winner, difficulty: room.difficulty,
+    chat: room.chat || [], code: room.code, limit: room.limit, phase: room.phase, side, winner: room.winner, difficulty: room.difficulty,
     players: room.players.map(({ name, ready, squad }) => ({
       name, ready, count: squad.length, members: squad.reduce((total, group) => total + group.length, 0)
     })),
@@ -240,6 +227,17 @@ async function battleApi({ req, res, pathname, session, sendJson, readBody, read
     return send(200, snapshot(room, side));
   }
   if (req.method !== 'POST') return fail(405, 'Method not allowed.');
+  if (command === 'chat' && room.phase === 'lobby') {
+    const text = typeof body.text === 'string' && body.text.trim().slice(0,140);
+    if (!text) return fail(400, 'Enter a message.');
+    room.chat = [...(room.chat || []), room.players[side].name + ' · ' + text].slice(-30);
+    return send(200, snapshot(room,side));
+  }
+  if (command === 'addAI' && room.phase === 'lobby' && !side && room.players.length === 1 && !room.players[0].ready) {
+    room.difficulty = 'normal';
+    room.players.push(practiceOpponent('normal',room.limit));
+    return send(200,snapshot(room,side));
+  }
   if (command === 'rematch' && room.difficulty && room.phase === 'finished' && side === 0) {
     room.phase = 'lobby';
     room.players[0].ready = false;
@@ -283,11 +281,11 @@ async function battleApi({ req, res, pathname, session, sendJson, readBody, read
       };
     }));
     room.bases = room.players.map((_, side) => ({
-      side, x: side ? 93 : 7, y: 50, hp: 300, maxHp: 300, reinforceAt: 0
+      side, x: side ? 93 : 7, y: 50, hp: 300, maxHp: 300
     }));
     room.lookout = createLookout();
     room.recap = { damage: {}, treehouseDamage: [0, 0], captures: [0, 0], holdSeconds: [0, 0] };
-    room.reserve = room.bases.map(base => ({ ...room.units.find(unit => unit.side === base.side) }));
+    startWorkers(room);
     room.phase = 'battle';
     room.matchId = randomUUID();
     room.updated = Date.now();
@@ -297,6 +295,10 @@ async function battleApi({ req, res, pathname, session, sendJson, readBody, read
   }
   if (command === 'order' && room.phase === 'battle') {
     const now = Date.now();
+    if (body.order === 'revive') {
+      if (!revive(room,side)) return fail(409,'You need 45 marshmallows and a fallen unit.');
+      return send(200,snapshot(room,side));
+    }
     if (body.order === 'moveAll') {
       if (![body.x, body.y].every(value => Number.isFinite(value) && value >= 0 && value <= 100)) {
         return fail(400, 'Choose a destination inside the battlefield.');
@@ -306,6 +308,7 @@ async function battleApi({ req, res, pathname, session, sendJson, readBody, read
       if (living.length && !units.length) return fail(409, 'Your units are still committed to Hold Position.');
       units.forEach((unit, index) => {
         const clamp = value => Math.max(2, Math.min(98, value));
+        unit.attackMove = false; unit.patrol = null;
         unit.goal = { x: clamp(body.x + (index % 3 - 1) * 3), y: clamp(body.y + (Math.floor(index / 3) - 1) * 4) };
         unit.target = null;
         unit.targetBase = null;
@@ -316,19 +319,24 @@ async function battleApi({ req, res, pathname, session, sendJson, readBody, read
     }
     const unit = room.units.find(entry => entry.id === body.unit && entry.side === side && entry.hp > 0);
     if (!unit) return fail(400, 'Select one of your living sloths.');
-    if (['move', 'attack', 'siege'].includes(body.order) && holdLocked(unit, now)) {
+    if (['move','attackMove','patrol','stop','attack','siege'].includes(body.order) && holdLocked(unit, now)) {
       return fail(409, 'Hold Position has ' + Math.ceil((unit.holdUntil - now) / 1000) + ' seconds left.');
     }
-    if (body.order === 'hold') {
+    if (body.order === 'stop') {
+      unit.goal = unit.target = unit.targetBase = null;
+      unit.holding = false;
+    } else if (body.order === 'hold') {
       if (unit.holding) return send(200, snapshot(room, side));
       unit.goal = null;
       unit.target = null;
       unit.targetBase = null;
       unit.holding = true;
       unit.holdUntil = now + holdMinimumMs;
-    } else if (body.order === 'move' && [body.x, body.y].every(value => Number.isFinite(value) && value >= 0 && value <= 100)) {
+    } else if (['move','attackMove','patrol'].includes(body.order) && [body.x, body.y].every(value => Number.isFinite(value) && value >= 0 && value <= 100)) {
       unit.holding = false;
       unit.holdUntil = 0;
+      unit.attackMove = body.order !== "move";
+      unit.patrol = body.order === "patrol" ? {x:unit.x,y:unit.y} : null;
       unit.goal = { x: body.x, y: body.y };
       unit.target = null;
       unit.targetBase = null;
@@ -432,6 +440,10 @@ async function battleApi({ req, res, pathname, session, sendJson, readBody, read
       unit.cooldowns[ability] = now + 7000;
     } else {
       return fail(400, 'Invalid order.');
+    }
+    if (['stop','hold','attack','siege'].includes(body.order)) {
+      unit.attackMove = false;
+      unit.patrol = null;
     }
     return send(200, snapshot(room, side));
   }

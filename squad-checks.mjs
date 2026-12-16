@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as data from './public/world-data.mjs';
+import {resolveLineup} from './lineups.js';
+const squads = [[166,165,168,167,101,73,64,1,65,6],[41,3,102,74,42,105,75,7,10,103]].map((list,i)=>({name:i?'cool squad':'1',members:list.map(n=>n-1)}));
+const singles=[4,3,1,170];
+const world={id:'a',rules:8,seed:1,squads,tamed:[...singles,...squads.flatMap(s=>s.members)]};
+const picks=squads.map(s=>s.members.map(id=>({world:'a',id})));
+test('Two saved squads and four unassigned sloths',()=>assert.deepEqual(data.battleRoster(world),{squads,singles}));
+test('Twenty members use two slots',()=>assert.deepEqual(resolveLineup(picks,[world],2,data).map(g=>g.length),[10,10]));
+test('An old lineup cannot split a squad',()=>assert.equal(resolveLineup([[picks[0][0]]],[world],2,data),null));
+test('Same sloth number in another world stays available',()=>assert.ok(resolveLineup([[{world:'b',id:0}]],[world,{id:'b',tamed:[0]}],2,data)));
+test('Disband restores singles',()=>assert.equal(data.battleRoster({...world,squads:squads.slice(1)}).singles.length,14));

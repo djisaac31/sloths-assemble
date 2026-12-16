@@ -1,4 +1,4 @@
-import { api, loadWorlds, ownsSloth, slothStats } from './world-data.mjs?v=39';
+import { api, loadWorlds, battleRoster, intactSquads, slothStats } from './world-data.mjs?v=89';
 
 const byId = id => document.getElementById(id);
 const form = byId('roomForm');
@@ -21,7 +21,9 @@ function post(action, data = {}) {
   });
 }
 
+let mode = 'move';
 if (form) {
+  if (form.dataset.action === 'join' && code) byId('roomValue').value = code.toUpperCase();
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const button = form.querySelector('button');
@@ -32,7 +34,7 @@ if (form) {
       const options = action === 'join' ? { code: input } : { limit: Number(input) };
       if (action === 'practice') options.difficulty = byId('difficulty').value;
       const result = await post(action, options);
-      location.assign('/battle.html?code=' + encodeURIComponent(result.code) + '&v=30');
+      location.assign('/battle.html?code=' + encodeURIComponent(result.code) + '&v=90');
     } catch (error) {
       message(error.message);
       button.disabled = false;
@@ -107,7 +109,8 @@ function renderGroups() {
   list.replaceChildren();
   groups.forEach((group, index) => {
     const row = document.createElement('li');
-    row.textContent = (group.length === 1 ? 'Solo' : 'Squad of ' + group.length) + ' · ' +
+    const saved = savedButtons.find(({ members }) => members.length === group.length && members.every(m => group.includes(m)));
+    row.textContent = saved ? saved.control.textContent + ' ' : (group.length === 1 ? 'Solo' : 'Squad of ' + group.length) + ' · ' +
       group.map(choice => choice.name).join(', ') + ' ';
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -124,8 +127,9 @@ function renderGroups() {
 
 function makeRoster(worlds) {
   const roster = byId('roster');
-  for (const world of worlds) {
-    for (const id of world.tamed.filter(id => ownsSloth(world, id))) {
+  const decks = worlds.map(world => ({world, ...battleRoster(world)}));
+  for (const {world, singles} of decks) {
+    for (const id of singles) {
       const stats = slothStats(world, id);
       const label = document.createElement('label');
       const input = document.createElement('input');
@@ -142,19 +146,23 @@ function makeRoster(worlds) {
       input.addEventListener('change', updatePicker);
     }
   }
-  if (!choices.length) roster.textContent = 'Collect a sloth in a signed-in world, then return here.';
+  if (!choices.length) roster.textContent = decks.some(deck => deck.squads.length)
+    ? 'All your sloths are in squads. Disband a squad on Combine to use its members separately.'
+    : 'Collect a sloth in a signed-in world, then return here.';
   const saved = byId('savedDeckSquads');
-  for (const world of worlds) {
-    for (const squad of world.squads || []) {
-      const members = squad.members.map(id => choices.find(choice => choice.pick.world === world.id && choice.pick.id === id));
-      if (!members.every(Boolean) || members.length < 2) continue;
+  for (const {world, squads} of decks) {
+    for (const squad of squads) {
+      const members = squad.members.map(id => ({
+        pick: { world: world.id, id }, name: slothStats(world,id).name + ' #' + (id + 1)
+      }));
       const control = document.createElement('button');
       control.type = 'button';
-      control.textContent = squad.name + ' · ' + members.length + ' sloths';
+      control.textContent = squad.name + ' · ' + members.length + ' sloths · ' + world.name;
+      control.title = members.map(m=>m.name).join(', ');
       control.addEventListener('click', () => {
         if (control.disabled) return;
         groups.push(members);
-        for (const member of members) member.input.checked = false;
+
         if (groups.length >= room.limit) for (const choice of choices) choice.input.checked = false;
         renderGroups();
       });
@@ -163,8 +171,10 @@ function makeRoster(worlds) {
     }
   }
   if (!savedButtons.length) saved.textContent = 'No saved squads yet.';
+  const allMembers = [...choices, ...savedButtons.flatMap(s => s.members)];
   for (const group of room.groups) {
-    const recovered = group.map(pick => choices.find(choice => choice.pick.world === pick.world && choice.pick.id === pick.id));
+    if (!intactSquads(worlds, group)) continue;
+    const recovered = group.map(pick => allMembers.find(choice => choice.pick.world === pick.world && choice.pick.id === pick.id));
     if (recovered.every(Boolean)) groups.push(recovered);
   }
   renderGroups();
@@ -176,7 +186,12 @@ function render() {
     room.players.map(player => player.name + (player.ready ? ' (' + player.count + ' units, ' + player.members + ' sloths)' : ' (choosing)')).join(' vs ');
   byId('staging').hidden = room.phase !== 'lobby';
   byId('arena').hidden = room.phase === 'lobby';
-  if (room.phase === 'lobby') updatePicker();
+  if (room.phase === 'lobby') { updatePicker(); lobby(); }
+  else if (!document.body.classList.contains('playing')) {
+    document.body.classList.add('playing');
+    byId('arena').prepend(status);
+    byId('arena').scrollIntoView();
+  }
   if (room.phase !== 'lobby') renderArena();
   if (room.phase === 'finished') {
     message(room.winner === 'Draw' ? 'Draw.' : room.winner + ' won the battle.');
@@ -189,6 +204,9 @@ function renderRecap() {
   if (!room.recap) return;
   const panel = byId('battleRecap');
   panel.hidden = false;
+  byId('outcome').textContent = room.bases[room.side].hp === 0 ? 'Defeat' : '🏆 Victory!';
+  byId('duration').textContent = room.winner + ' won in ' + byId('battleClock').textContent;
+  panel.scrollIntoView({block:'center'});
   byId('practiceAgain').hidden = !room.difficulty;
   byId('recapTeams').replaceChildren(...room.players.map((player, side) => {
     const card = document.createElement('div');
@@ -214,6 +232,7 @@ function renderArena() {
   const seconds = Math.max(0, Math.floor(((room.finishedAt ?? room.now) - room.startedAt) / 1000));
   byId('battleClock').textContent = String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
   byId('moveAll').disabled = room.phase !== 'battle';
+  economy();
   renderTreehouses();
   renderLookout();
   for (const unit of room.units) {
@@ -226,6 +245,10 @@ function renderArena() {
       tokens.set(unit.id, token);
       byId('battlefield').append(token);
     }
+    if (token.dataset.hp && unit.hp < Number(token.dataset.hp)) {
+      token.animate([{filter:'brightness(2)'},{filter:'none'}],{duration:280});
+    }
+    token.dataset.hp = unit.hp;
     token.hidden = unit.hp <= 0;
     token.style.left = unit.x + '%';
     token.style.top = unit.y + '%';
@@ -236,7 +259,8 @@ function renderArena() {
     token.classList.toggle('guarding', unit.guard > now);
     token.classList.toggle('holding', Boolean(unit.holding));
     token.classList.toggle('stunned', unit.stunned > now);
-    token.textContent = unit.count > 1 ? '×' + unit.count : unit.hp;
+    token.textContent = '🦥' + (unit.count > 1 ? '×' + unit.count : '');
+    token.style.setProperty('--life', 100 * unit.hp/unit.maxHp + '%');
     token.title = unit.members.join(', ') + ' · ' + unit.hp + '/' + unit.maxHp + ' HP';
     token.setAttribute('aria-label', unit.name + ', ' + unit.count + ' sloths, ' + unit.hp + ' health' +
       (unit.side === room.side ? ', yours' : ', enemy'));
@@ -286,7 +310,7 @@ function renderTreehouses() {
       marker.className = 'treehouse ' + (mine ? 'mine' : 'enemy');
       marker.style.left = base.x + '%';
       marker.style.top = base.y + '%';
-      marker.textContent = 'Treehouse';
+      marker.textContent = '🏡 Treehouse';
       marker.addEventListener('click', event => {
         event.stopPropagation();
         if (mine || room.phase !== 'battle') return;
@@ -310,8 +334,7 @@ function renderTreehouses() {
     view.marker.setAttribute('aria-label', mine ? name : 'Attack ' + name);
     view.marker.classList.toggle('destroyed', base.hp === 0);
     view.meter.value = base.hp;
-    const wait = base.reinforceAt ? ' · Reserve squad in ' + Math.max(0, Math.ceil((base.reinforceAt - room.now) / 1000)) + 's' : '';
-    view.value.textContent = base.hp + '/' + base.maxHp + ' HP' + wait;
+    view.value.textContent = base.hp + '/' + base.maxHp + ' HP';
   }
 }
 
@@ -329,6 +352,7 @@ function selectUnit(id) {
 
 async function command(action, data) {
   if (busy) return;
+  if (action === 'order') arm('move');
   busy = true;
   revision++;
   try {
@@ -356,10 +380,11 @@ async function refresh() {
 }
 
 async function configureRoom() {
+  let worlds;
   if (!code) { message('Create or join a room first.'); return; }
   try {
     room = await api('/api/battle/state?code=' + encodeURIComponent(code));
-    const { worlds } = await loadWorlds();
+    ({ worlds } = await loadWorlds());
     makeRoster(worlds);
     render();
   } catch (error) { message(error.message); return; }
@@ -367,6 +392,7 @@ async function configureRoom() {
     try { ({ lineups } = await api('/api/lineups')); renderLineups(); }
     catch (error) { message(error.message); }
   }
+  setupCommands();
   function addSelection() {
     const chosen = selections();
     if (!chosen.length || groups.length >= room.limit) return;
@@ -384,8 +410,13 @@ async function configureRoom() {
   byId('loadLineup').addEventListener('click', () => {
     const entry = lineups.find(item => item.name === byId('lineupSelect').value);
     if (!entry || entry.groups.length > room.limit) { message('This lineup needs more battle slots.'); return; }
+    if (!entry.groups.every(group => intactSquads(worlds,group))) {
+      message('This lineup splits a saved squad. Choose the full squad or disband it on Combine.');
+      return;
+    }
+    const allMembers = [...choices, ...savedButtons.flatMap(s => s.members)];
     const restored = entry.groups.map(group => group.map(pick =>
-      choices.find(choice => choice.pick.world === pick.world && choice.pick.id === pick.id)));
+      allMembers.find(choice => choice.pick.world === pick.world && choice.pick.id === pick.id)));
     if (restored.some(group => group.some(choice => !choice))) { message('This lineup includes sloths you no longer own.'); return; }
     groups.splice(0, groups.length, ...restored);
     for (const choice of choices) choice.input.checked = false;
@@ -406,15 +437,20 @@ async function configureRoom() {
     if (room.phase !== 'battle' || (!moveAll && selected === undefined)) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const coordinate = (value, start, span) => Math.max(0, Math.min(100, (value - start) * 100 / span));
-    command('order', { unit: selected, order: moveAll ? 'moveAll' : 'move',
+    command('order', { unit: selected, order: moveAll ? 'moveAll' : mode,
       x: coordinate(event.clientX, rect.left, rect.width), y: coordinate(event.clientY, rect.top, rect.height) });
   });
   byId('moveAll').addEventListener('click', () => {
-    moveAll = !moveAll;
+    arm('move'); moveAll = !moveAll;
     byId('moveAll').setAttribute('aria-pressed', String(moveAll));
   });
   byId('holdPosition').addEventListener('click', () => command('order', { unit: selected, order: 'hold' }));
   document.addEventListener('keydown', event => {
+    if (!room || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+    const shortcut = {a:'attackMove',p:'patrol',s:'stop',h:'holdPosition',r:'revive'}[event.key.toLowerCase()];
+    if (shortcut && room.phase === 'battle' && !/^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) {
+      event.preventDefault(); byId(shortcut).click(); return;
+    }
     if (room.phase !== 'battle' || !/^[0-9]$/.test(event.key) || /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
     const index = event.key === '0' ? 9 : Number(event.key) - 1;
     const unit = room.units.find(item => item.id === room.side * 10 + index && item.hp > 0);
@@ -440,7 +476,7 @@ async function configureRoom() {
     event.stopPropagation();
     if (room.phase !== 'battle' || !room.lookout) return;
     if (selected === undefined) { message('Select a unit to move to the lookout.'); return; }
-    command('order', { unit: selected, order: 'move', x: room.lookout.x, y: room.lookout.y });
+    command('order', { unit: selected, order: moveAll ? 'moveAll' : mode, x: room.lookout.x, y: room.lookout.y });
   });
   byId('copyCode').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(room.code); message('Copied room code ' + room.code + '.'); }
@@ -451,4 +487,81 @@ async function configureRoom() {
     catch (error) { message(error.message); }
   });
   setInterval(refresh, 300);
+}
+
+function lobby() {
+  byId('invite').textContent = room.difficulty ? 'AI' : room.code;
+  byId('roomTitle').textContent = room.difficulty ? 'Private practice' : 'Room open';
+  byId('slots').textContent = 'Canopy Crossing · ' + room.players.length + '/2 players · ' + room.limit + ' slots each';
+  byId('link').hidden = byId('chat').hidden = !!room.difficulty;
+  byId('bot').hidden = room.players.length > 1 || room.players[0].ready;
+  const log = byId('log'), lines = room.chat.join('\n') || 'No lobby messages yet.';
+  if (log.textContent !== lines) { log.textContent = lines; log.scrollTop = log.scrollHeight; }
+  byId('teams').replaceChildren(...[0,1].map(side => {
+    const player = room.players[side], card = document.createElement('article');
+    const title = document.createElement('strong'), detail = document.createElement('p');
+    title.textContent = (player?.name || 'Waiting for challenger') + (side === room.side ? ' · You' : '');
+    detail.textContent = 'Team ' + (side+1) + (side ? room.difficulty ? ' · AI' : ' · Guest' : ' · Host') +
+      (player ? player.ready ? ' · Ready · ' + player.members + ' sloths' : ' · Choosing lineup' : '');
+    card.append(title,detail);
+    return card;
+  }));
+}
+function arm(next) {
+  mode = next;
+  if (next !== 'move') {
+    moveAll = false;
+    byId('moveAll').setAttribute('aria-pressed','false');
+  }
+  byId('hint').textContent = next === 'move' ? '' : 'Choose a destination';
+  for (const id of ['attackMove','patrol']) byId(id).setAttribute('aria-pressed',String(next===id));
+}
+function setupCommands() {
+  byId('leaveBattle').onclick = () => byId('leaveRoom').click();
+  byId('choose').onclick = () => byId('deck').scrollIntoView();
+  byId('bot').onclick = () => command('addAI');
+  byId('chat').onsubmit = e => {
+    e.preventDefault();
+    if (!busy) { command('chat',{text:byId('chatText').value}); byId('chatText').value=''; }
+  };
+  byId('link').onclick = async () => {
+    const url = location.origin+'/join.html?code='+room.code;
+    try { await navigator.clipboard.writeText(url); message('Invite link copied.'); } catch { message(url); }
+  };
+  for (const id of ['attackMove','patrol']) byId(id).onclick = () => arm(mode===id?'move':id);
+  for (const order of ['revive','stop']) byId(order).onclick = () => command('order',{order,unit:selected});
+  byId('battlefield').oncontextmenu = e => {
+    e.preventDefault();
+    e.target.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:e.clientX,clientY:e.clientY}));
+  };
+  byId('review').onclick = () => { byId('battleRecap').hidden=true; byId('results').hidden=false; };
+  byId('results').onclick = renderRecap;
+}
+function economy() {
+  const home = room.bases[room.side];
+  const down = room.units.filter(u=>u.side===room.side && u.hp<=0).reduce((n,u)=>n+u.count,0);
+  byId('stock').textContent = home.marshmallows+' Marshmallows · 3 workers · '+down+' fallen';
+  byId('revive').disabled = room.phase!=='battle' || !down || home.marshmallows<home.reviveCost;
+  for (const id of ['attackMove','patrol','stop']) byId(id).disabled = room.phase!=='battle' || !room.units.some(u=>u.id===selected && u.hp>0);
+  const lights = [home,...room.units.filter(u=>u.side===room.side && u.hp>0)];
+  byId('battlefield').style.setProperty('--lights',lights.map(o=>
+    'radial-gradient(ellipse 29% 56% at '+o.x+'% '+o.y+'%, #fbffb933 70%, transparent 100%)').join(','));
+  const c=byId('mini').getContext('2d');
+  c.clearRect(0,0,180,90);
+  function dot(obj,color,r) {
+    c.fillStyle=color; c.beginPath(); c.arc(obj.x*1.8,obj.y*.9,r,0,Math.PI*2); c.fill();
+  }
+  dot(room.lookout,'#ffdf78',5);
+  for (const obj of [...room.units,...room.bases]) if(obj.hp>0) dot(obj,obj.side===room.side?'#96ebff':'#ff9086',obj.workers?6:3);
+  for(const base of room.bases) [base.patch,...base.workers].forEach((w,i)=>{
+    const id='worker'+base.side+i;
+    let el=byId(id);
+    if(!el){
+      el=document.createElement('span'); el.id=id; el.className=i?'worker':'patch';
+      byId('battlefield').append(el);
+    }
+    el.textContent=i ? (w.loaded?'🦥⚪':'🦥') : '';
+    el.style.left=w.x+'%'; el.style.top=w.y+'%';
+    dot(w,'white',i?1.5:3);
+  });
 }

@@ -341,3 +341,21 @@ export function countDefeats(world) {
   for (const id of ids) counts[slothKind(world, id)]++;
   return { counts, total: ids.length };
 }
+
+export function battleRoster(world) {
+  const squads = exclusiveSquads((world.squads || []).filter(squad =>
+    squad.members.every(id => ownsSloth(world, id))));
+  const assigned = new Set(squads.flatMap(squad => squad.members));
+  const singles = world.tamed.filter(id => ownsSloth(world, id) && !assigned.has(id));
+  return { squads, singles };
+}
+
+export function intactSquads(worlds, picks) {
+  return worlds.every(world => {
+    const ids = new Set(picks.filter(p => p.world === world.id).map(p => p.id));
+    if (!ids.size) return true;
+    return battleRoster(world).squads.every(({ members }) =>
+      !members.some(id => ids.has(id)) ||
+      (picks.length === members.length && members.every(id => ids.has(id))));
+  });
+}

@@ -1,0 +1,47 @@
+body {min-height:100vh;background:linear-gradient(145deg,#cbe9ee,#fff9dc 48%,#cff2cb)}
+main {max-width:82rem}
+header,section {box-shadow:0 12px 35px #28463012}
+.split {display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:1.6rem;padding-block:1rem}
+.split h1,.split h2 {font-size:1.65rem;margin:0 0 1rem}
+#invite,#roomForm[data-action=join] input {display:block;width:100%;padding:.4rem;background:#fff9d8;border:2px dashed #dcca81;border-radius:.65rem;text-align:center;letter-spacing:.1em;font-size:clamp(2rem,4vw,3.8rem);font-weight:950;text-transform:uppercase;margin-bottom:1rem}
+.teams article,#log {padding:1.3rem;background:white;border:1px solid #ddd6c4;border-radius:.65rem;margin-bottom:1rem;overflow-wrap:anywhere}
+.teams article {border-top:4px solid #50b6ae}
+.teams article+article {border-color:#fac76b}
+.teams strong {font-size:1.3rem}
+.teams p {color:#576c60;font-weight:700;margin:0}
+#log {white-space:pre-wrap;overflow:auto;width:100%;height:7rem;margin:0;padding:.6rem}
+#chatText {flex:1;min-width:5rem}
+#choose,#bot,#roomForm[data-action=join] button,#lockSquad {width:100%;margin-top:.7rem}
+#choose,#roomForm[data-action=join] button,#lockSquad {background:#bb4625;border-color:#ad4122}
+.playing main {max-width:none;padding:0}
+.playing section {padding:0;border:0}
+.playing header,.playing section>.toolbar,.playing #roomInfo {display:none}
+#arena,#arena:fullscreen {background:#13251e;color:#fffbea;padding:.6rem;min-height:100dvh}
+#arena button {font-size:.87rem;padding:.45rem .65rem}
+#arena .toolbar,#arena>.controls {background:#21362e;border:1px solid #43574f;padding:.5rem;border-radius:.5rem}
+#stock,#hint,#arena summary {color:#ffe59c}
+#arena summary {cursor:pointer}
+#arena details,#lookoutStatus {display:inline-block;margin:.35rem;font-size:.85rem}
+#arena .treehouse-health {color:#20382c;grid-template-columns:repeat(2,minmax(0,1fr));font-size:.8rem}
+#treehouseHealth>div {display:flex;align-items:center;gap:.45rem;padding:.3rem;flex-wrap:wrap}
+#treehouseHealth progress {flex:1;min-width:4rem}
+#battlefield,#arena:fullscreen #battlefield {width:100%;height:calc(100dvh - 19rem);max-height:none;min-height:21rem;background:radial-gradient(ellipse at 18% 44%,#c6da8580 0 25%,transparent 25.3%),radial-gradient(ellipse at 85% 70%,#e0d78255 0 32%,transparent 32.4%),radial-gradient(#ffffff22 1.5px,transparent 2px) 0 0/24px 24px,linear-gradient(160deg,#658946,#9db659 43%,#8caa53 65%,#557a46)}
+#arena .unit {width:clamp(2rem,4vw,3rem);height:clamp(2rem,4vw,3rem);padding:0;white-space:nowrap;font-size:clamp(.65rem,1.3vw,.95rem)}
+#arena .unit:before {content:'';position:absolute;inset:-7px 0 auto;height:4px;background:linear-gradient(to right,#78ffbf var(--life),#392e26 var(--life));border-radius:8px}
+#arena .treehouse {padding:.25rem;font-size:clamp(.5rem,1vw,.8rem);overflow-wrap:anywhere}
+.worker,.patch {position:absolute;pointer-events:none;transform:translate(-50%,-50%);white-space:nowrap;transition:left .3s linear,top .3s linear}
+.patch {width:2em;height:1.6em;background:radial-gradient(ellipse at 50% 30%,#bbebfa 30%,white 33%);border-radius:50%;box-shadow:1.6em 0 white,-1.6em 0 white,.8em 1em #d9f4ff,-.8em 1em #d9f4ff}
+#mini {background:#487949;border:2px solid #827f50;border-radius:.45rem;width:min(180px,28vw)}
+#unitInfo {flex:1;min-width:10rem;font-size:.86rem}
+.orders button[aria-pressed=true],#revive:enabled {background:#ffdb78;color:#18382a}
+#battleRecap:not([hidden]) {position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);z-index:10;width:min(94vw,42rem);max-height:92dvh;overflow:auto;text-align:center;background:linear-gradient(#fff4c9,#fffdf4);color:#163d34;border:3px solid #f7cc72;border-radius:1.4rem;box-shadow:0 0 0 100vmax #041612ce;padding:1.3rem;margin:0}
+#outcome {font-size:clamp(2rem,6vw,4rem);margin:0}
+#recapDamage {list-style-position:inside;padding:0}
+#battleStatus:empty {display:none}
+@media(max-width:720px){.split{grid-template-columns:1fr}#arena button{font-size:.75rem;padding:.42rem}#arena .toolbar{gap:.35rem}#arena .lookout{font-size:.6rem}.patch{font-size:.65rem}#arena .treehouse{width:12%}}
+#battlefield:before {content:'';position:absolute;inset:0;pointer-events:none;background:var(--lights);box-shadow:inset 0 0 4rem #17352250}
+#arena .unit {left:50%;top:50%}
+#arena .unit.mine {border-color:#9ae5ff}
+#arena .unit.enemy {border-color:#ffb298}
+#arena .lookout {outline:2px dashed #fff8ac;outline-offset:1rem}
+#arena button:disabled {cursor:default}
