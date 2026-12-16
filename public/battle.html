@@ -7,8 +7,8 @@
   <link rel="stylesheet" href="/game.css">
   <link rel="stylesheet" href="/menu.css?v=63">
   <link rel="stylesheet" href="/battle.css?v=26">
-  <script type="module" src="/battle.js?v=90"></script>
-  <link rel="stylesheet" href="/skirmish.css?v=90">
+  <script type="module" src="/battle.js?v=91"></script>
+  <link rel="stylesheet" href="/skirmish.css?v=91">
 </head>
 <body>
   <main>
@@ -64,14 +64,15 @@
           <button id="leaveBattle">Leave</button><strong id="stock"></strong><button id="revive">R · Revive all · 45</button><strong id="battleClock">00:00</strong>
           <div class="controls"><button id="moveAll" type="button" aria-pressed="false">Move All</button><button id="holdPosition" type="button" disabled>H · Hold Position</button><button id="battleFullscreen" type="button">Full screen</button></div>
         </div>
-        <details><summary>Destroy the enemy treehouse · Controls</summary><p>Three workers automatically collect marshmallows. Press R to spend 45 to return all fallen units. Press A then click the ground to fight on the way, P to patrol between two points or S to stop. Right-click also gives orders.</p><p>Destroy the enemy treehouse to win. Select a sloth or squad, then click the ground to move, an enemy to attack, or their treehouse to lay siege.</p>
+        <details><summary>Destroy the enemy treehouse · Controls</summary><p>Click the minimap or scroll to explore. Towers extend sight. Barracks train up to 12 temporary fighters at once. They cannot revive. Your original units recover for 10 seconds before revival. Three workers automatically collect marshmallows. Press R to spend 45 to return all eligible units. Press A then click the ground to fight on the way, P to patrol between two points or S to stop. Right-click also gives orders.</p><p>Destroy the enemy treehouse to win. Select a sloth or squad, then click the ground to move, an enemy to attack, or their treehouse to lay siege.</p>
         <p>Press 1–9 or 0 to select your units by slot. Turn on Move All, then click the ground to move your entire army.</p>
         <p>Hold Position commits a unit for at least 10 seconds. Move All skips units that are still committed.</p>
         <p>Hold the central lookout uncontested for 3 seconds. Its owner’s nearby sloths deal 25% more basic attack damage.</p>
         </details><div id="treehouseHealth" class="treehouse-health" aria-label="Treehouse health"></div>
         <p id="lookoutStatus"></p>
-        <div class="battlefield" id="battlefield" aria-label="Battlefield">
-          <button type="button" class="lookout" id="lookoutPoint" aria-label="Move to the central lookout">Lookout</button>
+        <div id="build" class="controls"><button id="barracks">Build barracks · 30</button><button id="tower">Watchtower · 35</button><span id="training"></span><span id="timer"></span></div>
+        <div id="viewport"><div class="battlefield" id="battlefield" aria-label="Battlefield">
+          <button type="button" class="lookout" id="lookoutPoint" aria-label="Move to the central lookout">Lookout</button><div id="mist"></div></div>
         </div>
         <div class="controls">
           <canvas id="mini" width="180" height="90" aria-label="Battle overview"></canvas><div class="orders">

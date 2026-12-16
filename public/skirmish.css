@@ -45,3 +45,16 @@ header,section {box-shadow:0 12px 35px #28463012}
 #arena .unit.enemy {border-color:#ffb298}
 #arena .lookout {outline:2px dashed #fff8ac;outline-offset:1rem}
 #arena button:disabled {cursor:default}
+#viewport {overflow:auto;height:clamp(320px,55dvh,850px);overscroll-behavior:contain}
+#viewport #battlefield,#arena:fullscreen #viewport #battlefield {width:max(155%,1300px);height:max(150%,760px);margin:0}
+#arena .unit.formation {width:auto;height:auto;min-width:36px;min-height:36px;border-radius:32%;padding:3px;box-shadow:0 6px 8px #18332160}
+#arena .formation:not([hidden]) {display:grid;grid-template-columns:repeat(var(--cols),auto);place-content:center}
+.formation canvas {width:23px;image-rendering:pixelated;pointer-events:none;filter:drop-shadow(0 2px 1px #182e2a99)}
+.formation canvas:only-child {width:32px}
+#arena .formation.hired {border-style:dashed}
+#mist {position:absolute;inset:0;background:#152421bf;pointer-events:none}
+.structure {position:absolute;transform:translate(-50%,-50%);font-size:42px;pointer-events:none}
+#mini {cursor:crosshair;background:#182e28}
+#build {margin-bottom:.4rem}
+#timer {color:#ffd98b}
+#training button {margin:2px}

@@ -1,3 +1,4 @@
+const {visible} = require('./workers');
 const difficulties = {
   easy: { label: 'Easy', slots: 1, groupSize: 1, delay: 6500, interval: 1800, strength: 3, speed: 5 },
   normal: { label: 'Normal', slots: 2, groupSize: 2, delay: 2400, interval: 900, strength: 8, speed: 10 },
@@ -24,7 +25,7 @@ function distance(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
 function orderAI(room, now, fireBreath) {
   if (!room.difficulty || now < room.aiNext) return;
   room.aiNext = now + difficulties[room.difficulty].interval;
-  const enemies = room.units.filter(unit => unit.side === 0 && unit.hp > 0);
+  const enemies = room.units.filter(unit => unit.side === 0 && unit.hp > 0 && visible(room,1,unit));
   const units = room.units.filter(unit => unit.side === 1 && unit.hp > 0);
   for (const [index, unit] of units.entries()) {
     if (unit.stunned > now) continue;

@@ -73,6 +73,7 @@ function damageTarget(room, unit, target, amount, treehouse = false) {
   if (!treehouse && target.holding) amount = Math.ceil(amount * .8);
   const dealt = Math.min(target.hp, amount);
   target.hp -= dealt;
+  if (!treehouse && !target.hp && !target.hired) target.readyAt = Date.now()+10000;
   room.recap.damage[unit.id] = (room.recap.damage[unit.id] || 0) + dealt;
   if (treehouse) room.recap.treehouseDamage[unit.side] += dealt;
 }
@@ -98,7 +99,7 @@ async function saveResult(result, record) {
   }
 }
 
-const { startWorkers, harvest, revive } = require('./workers');
+const { startWorkers, harvest, revive, construct, visible, recruits } = require('./workers');
 
 function tick(room, now) {
   if (room.phase !== 'battle') return;
@@ -114,7 +115,7 @@ function tick(room, now) {
   }
   for (const unit of room.units) {
     if (unit.hp <= 0 || unit.stunned > now) continue;
-    const orderedEnemy = room.units.find(other => other.id === unit.target && other.hp > 0);
+    const orderedEnemy = room.units.find(other => other.id === unit.target && other.hp > 0 && visible(room,unit.side,other));
     const base = room.bases.find(entry => entry.side === unit.targetBase);
     const nearby = room.units.find(other => other.side !== unit.side && other.hp > 0 && distance(unit, other) <= 6);
     const enemy = orderedEnemy || ((!unit.goal || unit.attackMove) && !base ? nearby : null);
@@ -133,7 +134,7 @@ function tick(room, now) {
             room.winner = room.players[unit.side].name;
             if (!room.difficulty && room.recordResult) {
               const damage = [0, 0];
-              for (const soldier of room.units) damage[soldier.side] += room.recap.damage[soldier.id] || 0;
+              for (const soldier of room.units.concat(room.fallenWarriors)) damage[soldier.side] += room.recap.damage[soldier.id] || 0;
               saveResult({
                 matchId: room.matchId, timestamp: now, winner: unit.side, damage,
                 players: room.players.map(({ id, name }) => ({ id, name }))
@@ -145,7 +146,7 @@ function tick(room, now) {
         unit.nextHit = now + 850;
       }
     } else if (range > .15) {
-      const step = Math.min(range, unit.speed * dt * (unit.dash > now ? 2 : 1) * (unit.snared > now ? .35 : 1));
+      const step = Math.min(range, unit.speed * .8 * dt * (unit.dash > now ? 2 : 1) * (unit.snared > now ? .35 : 1));
       unit.x += (goal.x - unit.x) * step / range;
       unit.y += (goal.y - unit.y) * step / range;
     } else {
@@ -174,13 +175,16 @@ function snapshot(room, side) {
       name, ready, count: squad.length, members: squad.reduce((total, group) => total + group.length, 0)
     })),
     groups: room.players[side].squad.map(group => group.map(sloth => sloth.pick)),
-    units: room.units || [], bases: room.bases || [], now: Date.now(),
+    recruits, units: (room.units || []).filter(u=>visible(room,side,u)),
+    bases: (room.bases || []).map(b=>b.side===side?b:{side:b.side,x:b.x,y:b.y,hp:b.hp,maxHp:b.maxHp,
+      tower:b.tower && visible(room,side,b.tower)?b.tower:null,
+      barracks:b.barracks && visible(room,side,b.barracks)?b.barracks:null}), now: Date.now(),
     startedAt: room.startedAt, finishedAt: room.finishedAt,
     lookout: room.lookout ? { ...room.lookout, captureSeconds } : null,
     recap: room.phase === 'finished' ? {
       treehouseDamage: room.recap.treehouseDamage, captures: room.recap.captures,
       holdSeconds: room.recap.holdSeconds.map(Math.floor),
-      topUnits: room.units.map(unit => ({ name: unit.name, side: unit.side, damage: room.recap.damage[unit.id] || 0 }))
+      topUnits: room.units.concat(room.fallenWarriors).map(unit => ({ name: unit.name, side: unit.side, damage: room.recap.damage[unit.id] || 0 }))
         .sort((a, b) => b.damage - a.damage).slice(0, 5)
     } : null
   };
@@ -295,6 +299,10 @@ async function battleApi({ req, res, pathname, session, sendJson, readBody, read
   }
   if (command === 'order' && room.phase === 'battle') {
     const now = Date.now();
+    if (['train','barracks','tower'].includes(body.order)) {
+      if (!construct(room,side,body.order,body.type)) return fail(409,'Check your buildings, marshmallows and 12-warrior limit.');
+      return send(200,snapshot(room,side));
+    }
     if (body.order === 'revive') {
       if (!revive(room,side)) return fail(409,'You need 45 marshmallows and a fallen unit.');
       return send(200,snapshot(room,side));
@@ -342,7 +350,7 @@ async function battleApi({ req, res, pathname, session, sendJson, readBody, read
       unit.targetBase = null;
     } else if (body.order === 'attack') {
       const enemy = room.units.find(entry => entry.id === body.target && entry.side !== side && entry.hp > 0);
-      if (!enemy) return fail(400, 'Select a living enemy.');
+      if (!enemy || !visible(room,side,enemy)) return fail(400, 'Select a visible enemy.');
       unit.holding = false;
       unit.holdUntil = 0;
       unit.target = enemy.id;

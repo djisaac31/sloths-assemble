@@ -1,3 +1,5 @@
+import {slothPixels} from './sloth-art.mjs';
+import {varieties} from './world-data.mjs?v=89';
 import { api, loadWorlds, battleRoster, intactSquads, slothStats } from './world-data.mjs?v=89';
 
 const byId = id => document.getElementById(id);
@@ -191,6 +193,7 @@ function render() {
     document.body.classList.add('playing');
     byId('arena').prepend(status);
     byId('arena').scrollIntoView();
+    pan(room.side,.5);
   }
   if (room.phase !== 'lobby') renderArena();
   if (room.phase === 'finished') {
@@ -233,6 +236,8 @@ function renderArena() {
   byId('battleClock').textContent = String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
   byId('moveAll').disabled = room.phase !== 'battle';
   economy();
+  const shown = new Set(room.units.map(u=>u.id));
+  for (const [id,el] of tokens) if(!shown.has(id)){ el.remove(); tokens.delete(id); }
   renderTreehouses();
   renderLookout();
   for (const unit of room.units) {
@@ -242,6 +247,7 @@ function renderArena() {
       token.className = 'unit';
       token.type = 'button';
       token.addEventListener('click', event => { event.stopPropagation(); selectUnit(unit.id); });
+      formation(token,unit);
       tokens.set(unit.id, token);
       byId('battlefield').append(token);
     }
@@ -259,7 +265,7 @@ function renderArena() {
     token.classList.toggle('guarding', unit.guard > now);
     token.classList.toggle('holding', Boolean(unit.holding));
     token.classList.toggle('stunned', unit.stunned > now);
-    token.textContent = '🦥' + (unit.count > 1 ? '×' + unit.count : '');
+
     token.style.setProperty('--life', 100 * unit.hp/unit.maxHp + '%');
     token.title = unit.members.join(', ') + ' · ' + unit.hp + '/' + unit.maxHp + ' HP';
     token.setAttribute('aria-label', unit.name + ', ' + unit.count + ' sloths, ' + unit.hp + ' health' +
@@ -281,7 +287,7 @@ function renderArena() {
   }
   picker.disabled = !unit || room.phase !== 'battle';
   const remaining = (unit?.cooldowns[picker.value] || 0) - now;
-  ability.disabled = !unit || remaining > 0 || room.phase !== 'battle';
+  ability.disabled = !available.length || !unit || remaining > 0 || room.phase !== 'battle';
   ability.textContent = remaining > 0 ? 'Recharging (' + Math.ceil(remaining / 1000) + 's)' : 'Use ability';
 }
 
@@ -393,6 +399,10 @@ async function configureRoom() {
     catch (error) { message(error.message); }
   }
   setupCommands();
+  byId('mini').onclick=e=>{
+    const rect=e.currentTarget.getBoundingClientRect();
+    pan((e.clientX-rect.left)/rect.width,(e.clientY-rect.top)/rect.height);
+  };
   function addSelection() {
     const chosen = selections();
     if (!chosen.length || groups.length >= room.limit) return;
@@ -454,7 +464,7 @@ async function configureRoom() {
     if (room.phase !== 'battle' || !/^[0-9]$/.test(event.key) || /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
     const index = event.key === '0' ? 9 : Number(event.key) - 1;
     const unit = room.units.find(item => item.id === room.side * 10 + index && item.hp > 0);
-    if (unit) selectUnit(unit.id);
+    if (unit) { selectUnit(unit.id); pan(unit.x/100,unit.y/100); }
   });
   byId('battleFullscreen').addEventListener('click', async () => {
     try {
@@ -539,21 +549,34 @@ function setupCommands() {
 }
 function economy() {
   const home = room.bases[room.side];
-  const down = room.units.filter(u=>u.side===room.side && u.hp<=0).reduce((n,u)=>n+u.count,0);
-  byId('stock').textContent = home.marshmallows+' Marshmallows · 3 workers · '+down+' fallen';
+  const fallen=room.units.filter(u=>u.side===room.side && !u.hired && u.hp<=0);
+  const down=fallen.filter(u=>u.readyAt<=room.now).reduce((n,u)=>n+u.count,0);
+  byId('timer').textContent=fallen.map(u=>u.name+' · '+(u.readyAt>room.now?Math.ceil((u.readyAt-room.now)/1000)+'s':'Ready')).join(' / ');
+  buildings(home);
+  byId('stock').textContent = home.marshmallows+' Marshmallows · 3 workers · '+down+' ready to revive';
   byId('revive').disabled = room.phase!=='battle' || !down || home.marshmallows<home.reviveCost;
   for (const id of ['attackMove','patrol','stop']) byId(id).disabled = room.phase!=='battle' || !room.units.some(u=>u.id===selected && u.hp>0);
   const lights = [home,...room.units.filter(u=>u.side===room.side && u.hp>0)];
   byId('battlefield').style.setProperty('--lights',lights.map(o=>
     'radial-gradient(ellipse 29% 56% at '+o.x+'% '+o.y+'%, #fbffb933 70%, transparent 100%)').join(','));
+  const sight=[...lights,...(home.tower?[home.tower]:[])];
+  byId('mist').style.maskImage=sight.map(v=>'radial-gradient(ellipse '+(v===home.tower?'32% 32%':'22% 22%')+' at '+v.x+'% '+v.y+'%, black 92%, transparent)').join(',');
+  byId('mist').hidden=room.phase==='finished';
   const c=byId('mini').getContext('2d');
   c.clearRect(0,0,180,90);
   function dot(obj,color,r) {
     c.fillStyle=color; c.beginPath(); c.arc(obj.x*1.8,obj.y*.9,r,0,Math.PI*2); c.fill();
   }
+  for(const v of sight){
+    const r=v===home.tower?32:22;
+    c.fillStyle='#779e54'; c.beginPath(); c.ellipse(v.x*1.8,v.y*.9,r*1.8,r*.9,0,0,7); c.fill();
+  }
+  const view=byId('viewport');
+  c.strokeStyle='#ffda65';
+  c.strokeRect(view.scrollLeft/view.scrollWidth*180,view.scrollTop/view.scrollHeight*90,view.clientWidth/view.scrollWidth*180,view.clientHeight/view.scrollHeight*90);
   dot(room.lookout,'#ffdf78',5);
-  for (const obj of [...room.units,...room.bases]) if(obj.hp>0) dot(obj,obj.side===room.side?'#96ebff':'#ff9086',obj.workers?6:3);
-  for(const base of room.bases) [base.patch,...base.workers].forEach((w,i)=>{
+  for (const obj of [...room.units,...room.bases]) if(obj.hp>0) dot(obj,obj.side===room.side?'#96ebff':'#ff9086',obj.maxHp===300?6:3);
+  for(const base of [home]) [base.patch,...base.workers].forEach((w,i)=>{
     const id='worker'+base.side+i;
     let el=byId(id);
     if(!el){
@@ -563,5 +586,63 @@ function economy() {
     el.textContent=i ? (w.loaded?'🦥⚪':'🦥') : '';
     el.style.left=w.x+'%'; el.style.top=w.y+'%';
     dot(w,'white',i?1.5:3);
+  });
+}
+
+function pan(x,y){
+  const v=byId('viewport');
+  v.scrollLeft=x*v.scrollWidth-v.clientWidth/2;
+  v.scrollTop=y*v.scrollHeight-v.clientHeight/2;
+}
+function formation(token,u){
+  const cols=Math.ceil(Math.sqrt(u.count));
+  token.style.setProperty('--cols',cols);
+  token.classList.add('formation');
+  for(const [i,name] of u.members.entries()){
+    const sprite=document.createElement('canvas');
+    sprite.width=sprite.height=16;
+    const ctx=sprite.getContext('2d');
+    const kind=u.art ?? Math.max(0,varieties.findIndex(v=>v[0]===name));
+    for(const [x,y,w,h,color] of slothPixels[kind]){
+      ctx.fillStyle=color; ctx.fillRect(x,y,w,h);
+    }
+    ctx.fillStyle='hsl('+((u.id*41+i*73)%360)+' 85% 65%)';
+    ctx.fillRect(4,11,8,2);
+    sprite.title=name;
+    token.append(sprite);
+  }
+  if(u.hired) token.classList.add('hired');
+}
+function buildings(home){
+  for(const order of ['barracks','tower']){
+    const button=byId(order);
+    button.hidden=!!home[order];
+    button.disabled=room.phase!=='battle'||home.marshmallows<(order==='tower'?35:30);
+    button.onclick=()=>command('order',{order});
+    for(const base of room.bases){
+      const id=order+base.side, pos=base[order];
+      let el=byId(id);
+      if(!pos){el?.remove();continue;}
+      if(!el){
+        el=document.createElement('span');el.id=id;el.className='structure';
+        el.textContent=order==='tower'?'🗼':'🏰';
+        el.title=order;el.style.left=pos.x+'%';el.style.top=pos.y+'%';
+        byId('battlefield').append(el);
+      }
+    }
+  }
+  const list=byId('training');
+  if(!home.barracks)return;
+  const count=room.units.filter(u=>u.side===room.side&&u.hired&&u.hp>0).length;
+  room.recruits.forEach((spec,type)=>{
+    let b=list.children[type];
+    if(!b){
+      b=document.createElement('button');
+      b.textContent=spec.name+' · '+spec.price;
+      b.title=spec.hp+' HP · '+spec.damage+' damage · '+spec.speed+' speed · No revival';
+      b.onclick=()=>command('order',{order:'train',type});
+      list.append(b);
+    }
+    b.disabled=room.phase!=='battle'||home.marshmallows<spec.price||count>=12;
   });
 }
