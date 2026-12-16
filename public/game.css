@@ -373,3 +373,45 @@ body:has(#viewport.expanded) { overflow:hidden }
 #viewport:is(:fullscreen,.expanded).showTools > .controls { top:51% }
 #viewport:is(:fullscreen,.expanded).showTools > #clearTrail { top:80% }
 #viewport:is(:fullscreen,.expanded).showTools > p { display:none }
+
+#touchFull { display:none }
+@media (pointer:coarse), (max-width:42rem) {
+  #viewport:not(:fullscreen):not(.expanded) #touchFull {
+    display:block; position:absolute; top:.9rem; left:50%; transform:translateX(-50%);
+    min-height:44px; padding:.35rem .65rem; font-size:.8rem; background:#102a25e8;
+    border:1px solid #fff9; white-space:nowrap; touch-action:manipulation;
+  }
+  #viewport:is(:fullscreen,.expanded) {
+    --left-pad:max(.5rem,env(safe-area-inset-left));
+    --right-pad:max(.5rem,env(safe-area-inset-right));
+    --top-pad:max(.5rem,env(safe-area-inset-top));
+    --bottom-pad:max(.65rem,env(safe-area-inset-bottom));
+    height:100dvh;
+  }
+  #viewport:is(:fullscreen,.expanded) .screenActions button {
+    min-height:44px; padding:.35rem .6rem; font-size:.8rem; touch-action:manipulation;
+  }
+  #viewport:is(:fullscreen,.expanded) #minimap {
+    top:var(--top-pad); right:var(--right-pad); width:clamp(64px,21vw, min(112px,28dvh));
+  }
+  #viewport:is(:fullscreen,.expanded) .touch-hud {
+    inset:auto var(--right-pad) var(--bottom-pad) var(--left-pad);
+  }
+  #viewport:is(:fullscreen,.expanded) .touch-actions {
+    grid-template-columns:repeat(2,minmax(52px,auto));
+  }
+  #viewport:is(:fullscreen,.expanded) #touchClimb { grid-row:1; grid-column:1 }
+  #viewport:is(:fullscreen,.expanded) .touch-haki {
+    top:auto; bottom:calc(var(--bottom-pad) + clamp(4.5rem,19vw,6.25rem) + .5rem);
+    left:var(--left-pad); padding:.3rem .5rem; font-size:.8rem;
+  }
+  #viewport:is(:fullscreen,.expanded) #conquerorTouch { left:calc(var(--left-pad) + 4rem) }
+  #viewport:is(:fullscreen,.expanded).showTools > :is(.explore-tools,.controls) {
+    left:var(--left-pad); width:calc(100% - var(--left-pad) - var(--right-pad)); z-index:3;
+  }
+  #viewport:is(:fullscreen,.expanded).showTools > .explore-tools { top:max(20%,calc(var(--top-pad) + 48px)) }
+  #viewport:is(:fullscreen,.expanded) > p { font-size:.76rem; max-width:72%; margin-left:var(--left-pad) }
+}
+@supports selector(:-webkit-full-screen) {
+  #viewport:-webkit-full-screen #touchFull { display:none }
+}

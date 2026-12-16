@@ -2805,7 +2805,7 @@ byId('clearTrail').addEventListener('click', () => {
 });
 const viewport = byId('viewport');
 function isImmersive() {
-  return document.fullscreenElement === viewport || viewport.classList.contains('expanded');
+  return document.fullscreenElement === viewport || document.webkitFullscreenElement === viewport || viewport.classList.contains('expanded');
 }
 function fitScreen() {
   const full = isImmersive();
@@ -2834,16 +2834,30 @@ function fitScreen() {
 async function toggleScreen() {
   try {
     if (document.fullscreenElement === viewport) await document.exitFullscreen();
+    else if (document.webkitFullscreenElement === viewport) await document.webkitExitFullscreen();
     else if (isImmersive()) viewport.classList.remove('expanded');
     else if (viewport.requestFullscreen) await viewport.requestFullscreen();
+    else if (viewport.webkitRequestFullscreen && document.webkitFullscreenEnabled) await viewport.webkitRequestFullscreen();
     else viewport.classList.add('expanded');
   } catch {
-    if (!document.fullscreenElement) viewport.classList.add('expanded');
+    if (!document.fullscreenElement && !document.webkitFullscreenElement) viewport.classList.add('expanded');
   }
   fitScreen();
   if (active) canvas.focus({preventScroll:true});
 }
 byId('fullscreen').addEventListener('click',toggleScreen);
+byId('touchFull').addEventListener('click',toggleScreen);
+document.addEventListener('webkitfullscreenchange',()=>{
+  if (document.webkitFullscreenElement === viewport) viewport.classList.add('expanded');
+  else viewport.classList.remove('expanded');
+  fitScreen();
+});
+document.addEventListener('webkitfullscreenerror',()=>{
+  if (active && !isImmersive()) { viewport.classList.add('expanded'); fitScreen(); }
+});
+if (window.ResizeObserver) {
+  new window.ResizeObserver(()=>{ if (isImmersive()) fitScreen(); }).observe(viewport);
+}
 byId('screenTools').onclick = event => {
   event.currentTarget.setAttribute('aria-expanded',String(viewport.classList.toggle('showTools')));
 };

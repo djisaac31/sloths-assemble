@@ -2,11 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Play | Sloths Assemble</title>
-  <link rel="stylesheet" href="/game.css?v=93">
+  <link rel="stylesheet" href="/game.css?v=94">
   <link rel="stylesheet" href="/menu.css?v=63">
-  <script type="module" src="/game.js?v=93"></script>
+  <script type="module" src="/game.js?v=94"></script>
 <link rel="stylesheet" href="/glide.css">
 </head>
 <body>
@@ -231,6 +231,7 @@
       <div class="screenActions"><button type="button" id="fullscreen" aria-keyshortcuts="V" title="Toggle full screen (V)">Full screen</button>
       <button type="button" id="screenTools" hidden aria-expanded="false">Controls</button></div>
       <div class="explore-view">
+        <button id="touchFull" type="button" aria-label="Enter full screen">⛶ Full screen</button>
         <canvas id="view" width="640" height="360" tabindex="0" aria-label="First-person forest view"></canvas>
         <button id="hakiTouch" class="adventure-only touch-haki" type="button" hidden>Haki</button>
         <button id="conquerorTouch" class="adventure-only touch-haki" type="button" hidden>Conqueror</button>
@@ -272,7 +273,7 @@
       <p class="adventure-only" id="climbStatus" aria-live="polite"></p>
       </div>
       <div class="adventure-only">
-      <p class="touch-help">Use the left stick to move. Push it all the way forward to sprint. Drag the forest view to look around. Tap Climb tree near a trunk and tap Descend to return to the ground. Tap Jump, Attack, or Offer. Use the arrows beside your food to switch it. Offer will pick suitable food if needed.</p>
+      <p class="touch-help">Tap Full screen to expand the forest. Tap Controls to switch food or use powers. Use the left stick to move. Push it all the way forward to sprint. Drag the forest view to look around. Tap Climb tree near a trunk and tap Descend to return to the ground. Tap Jump, Attack, or Offer. Use the arrows beside your food to switch it. Offer will pick suitable food if needed.</p>
       <p class="desktop-help">Press V for full screen. Use WASD to move, Space to jump, C to climb or descend near a tree, Shift to crouch, and E to sprint. Press B for binoculars and R to use your fruit power or Shift+R for its awakened move. Use [ and ] to switch food, and right-click a nearby sloth to tame it with food. Control-click on Mac or press Q for the same action. Press H to activate unlocked Haki. Left-click or press F to attack. Rarer sloths require stronger food. Aim at a sloth to see its minimum. Left-click also locks the mouse for looking. Use Escape to release it, or use the arrow keys to look around, up, and down. On the map, the yellow square marks camp.</p>
       <button id="campReturn" type="button">Return to camp</button>
       <button id="restCamp" type="button">Rest until nightfall or sunrise</button>
