@@ -24,8 +24,8 @@ const descriptions = [
 const rewards = [45, 80, 120, 200, 85, 100, 140, 180, 190, 300];
 
 export const campaignFights = {
-  7: { name: 'Ridge Warden', health: 25, damage: 29, reward: 125, color: '#b0e297', x: 30.5 },
-  9: { name: 'Dawn Colossus', health: 34, damage: 37, reward: 250, color: '#ffc571', x: 36.5 }
+  7: { name: 'Ridge Warden', health: 68, damage: 33, reward: 225, color: '#b0e297', x: 30.5 },
+  9: { name: 'Dawn Colossus', health: 105, damage: 41, reward: 400, color: '#ffc571', x: 36.5 }
 };
 
 function nightSightings(world) {

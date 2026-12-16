@@ -13,14 +13,16 @@ let user, worlds = [], busy = false;
 function renderTimer() {
   const world = worlds.find(item => item.id === select.value);
   if (!world) return;
-  let anyReady = false;
+  let anyReady = false, total = 0;
   for (const [index, card] of Array.from(pots.children).entries()) {
     const { ready, wait } = gardenStatus(world, Date.now(), index);
     const empty = emptyPot(world, index);
+    total += ready;
     anyReady ||= ready > 0;
     card.querySelector('[data-timer]').textContent = empty ? 'Empty pot' : ready ? ready + ' ready to harvest' : 'Next harvest in ' + Math.ceil(wait / 1000) + 's';
     card.querySelector('button').disabled = busy || (empty ? seedBalance(world) < 1 : !ready);
   }
+  harvestAll.textContent='Harvest all · '+total+' ready';
   harvestAll.disabled = busy || !anyReady;
   const coins = world.coins ?? world.tamed.length * 8;
   const full = pots.children.length >= potLimit;

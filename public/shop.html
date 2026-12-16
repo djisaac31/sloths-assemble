@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/game.css">
   <link rel="stylesheet" href="/menu.css?v=63">
   <link rel="stylesheet" href="/shop.css?v=70">
-  <script type="module" src="/shop.js?v=73"></script>
+  <script type="module" src="/shop.js?v=85"></script>
 </head>
 <body class="color-menu shop-menu">
   <main class="shop">
@@ -36,10 +36,19 @@
           <label for="shopWorld">Saved world <select id="shopWorld"></select></label>
           <strong id="shopCoins"></strong>
         </div>
+        <details class="shop-shelf">
+          <summary><strong>Camp kitchen · 20 recipes</strong></summary>
+          <p>Turn garden crops and spare food into stronger treats. Each ingredient shows how much you have and how much you need.</p>
+          <label><input id="cookable" type="checkbox"> Only dishes I can cook</label>
+          <div id="recipes" class="shop-packs" style="max-height:28rem;overflow:auto"></div>
+          <p id="kitchenStatus" role="status"></p>
+        </details>
         <div class="shop-layout">
           <div class="shop-shelves">
             <div class="shop-shelf food-shelf">
               <h2>Food Packs</h2>
+              <label>Find a pack or food <input id="packSearch" type="search" placeholder="Try honey"></label>
+              <label><input id="affordable" type="checkbox"> Within budget</label><br>
               <label for="foodStrength">Minimum taming strength</label>
               <select id="foodStrength"><option value="0">All food packs</option></select>
               <div class="shop-packs" id="foodPacks"></div>

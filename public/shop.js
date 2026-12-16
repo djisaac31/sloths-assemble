@@ -1,6 +1,6 @@
 import { foodPower } from './garden-data.mjs?v=51';
-import { api, armour, armourPacks, foods, guestKey, loadWorlds, ownsSloth, packs, slothStats, statsText } from './world-data.mjs?v=70';
-import { bonusChance, prepareShop, shopOrder } from './shop-data.mjs?v=73';
+import { api, armour, armourPacks, foods, guestKey, loadWorlds, ownsSloth, packs, slothStats, statsText } from './world-data.mjs?v=85';
+import { bonusChance, prepareShop, shopOrder } from './shop-data.mjs?v=85';
 
 import { swords, swordPacks, equippedSword } from './swords.mjs?v=69';
 
@@ -16,6 +16,7 @@ let user, worlds = [], busy = false;
 let reward;
 const reveal = byId('packReveal');
 const foodStyles = [['fern', '🍃'], ['sun', '🍯'], ['pasta', '🍝'], ['orchard', '🍐'], ['moon', '🌙']];
+foodStyles.push(...['🫐','🍯','🌿','🌺','🥧','🍏','🌆','✨','🧄','👑'].map((icon,i)=>[['fern','sun','orchard','moon','pasta'][i%5],icon]));
 const armourStyles = [['bark', '🛡'], ['silver', '✦'], ['crown', '♛'], ['cavern', '◆'], ['dawn', '☀']];
 
 function button(text, order, disabled = false) {
@@ -35,6 +36,11 @@ function showPacks(container, listings, items, coins, isArmour) {
   container.replaceChildren();
   const minimum = isArmour ? 0 : Number(byId('foodStrength').value);
   listings.forEach(([name, price, contents], item) => {
+    if (!isArmour) {
+      const term=byId('packSearch').value.trim().toLowerCase();
+      const names=[name,...contents.flatMap(([, ,ids])=>ids.map(id=>items[id][0]))];
+      if ((byId('affordable').checked && price>coins)||!names.some(n=>n.toLowerCase().includes(term))) return;
+    }
     const chance = minimum ? qualifyingChance(contents, minimum) : 0;
     if (minimum && !chance) return;
     const card = make('div');
@@ -64,13 +70,17 @@ function showPacks(container, listings, items, coins, isArmour) {
       details.append(odds);
     }
     info.append(make('h3', name));
+    if(!isArmour){
+      const average=contents.reduce((total,[,odds,ids])=>total+odds/100*ids.reduce((sum,id)=>sum+foodPower(id),0)/ids.length,0);
+      info.append(make('p','Average trust +'+average.toFixed(1)));
+    }
     if (minimum) info.append(make('p', new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(chance) +
       '% chance of food with +' + minimum + ' trust or more'));
     info.append(details);
     card.append(wrapper, info, button('Buy Pack · ' + price + ' coins', { type: 'buy', item, armour: isArmour }, coins < price));
     container.append(card);
   });
-  if (!container.children.length) container.append(make('p', 'No packs contain food that strong.'));
+  if (!container.children.length) container.append(make('p', 'No matching packs. Try clearing filters.'));
 }
 
 function showReveal(result, order) {
@@ -134,6 +144,25 @@ function renderSwordPacks(world) {
   }));
 }
 
+import {recipes,dish} from './kitchen.mjs';
+function kitchen(world){
+  const grid=byId('recipes');
+  grid.replaceChildren();
+  recipes.forEach((_,item)=>{
+    const meal=dish(world.food,item);
+    if(!meal.available && byId('cookable').checked) return;
+    const card=make('article');
+    card.className='pack-card';
+    card.append(make('h3',meal.name),make('strong','+'+meal.trust+' trust'),make('p',meal.needs),
+      button(world.food[meal.out]>=1000?'Bag full':'Cook one',{type:'cook',item,quantity:1},!meal.available));
+    if(meal.available>1) card.append(button('Cook all × '+meal.available,{type:'cook',item,quantity:meal.available}));
+    grid.append(card);
+  });
+  if(!grid.children.length) grid.append(make('p','Harvest crops in the Garden or uncheck the filter to see ingredients.'));
+}
+byId('cookable').onchange=render;
+byId('affordable').onchange=render;
+byId('packSearch').oninput=render;
 function render() {
   const saved = worlds.find(world => world.id === worldSelect.value);
   if (!saved) return;
@@ -144,6 +173,7 @@ function render() {
   showPacks(byId('foodPacks'), packs, foods, world.coins, false);
   showPacks(byId('armourPacks'), armourPacks, armour, world.coins, true);
   renderSwordPacks(world);
+  kitchen(world);
 
   const previous = slothSelect.value;
   const owned = world.tamed.filter(id => ownsSloth(world, id));
@@ -176,6 +206,7 @@ function render() {
 
 async function purchase(order) {
   if (busy) return;
+  if(order.type==="cook" && order.quantity>1 && !confirm("Use ingredients for "+order.quantity+" dishes?")) return;
   if (order.type === 'sell' && !window.confirm('Sell this sloth? It will leave your collection.')) return;
   const worldId = worldSelect.value;
   busy = true;
@@ -195,8 +226,10 @@ async function purchase(order) {
     worlds = latest;
     const pack = order.type === 'buy' || order.type === 'buySword';
     byId('shopStatus').textContent = pack ? 'Saved pack rewards to your inventory.' : result;
+    if(order.type==="cook") byId("kitchenStatus").textContent=result;
     if (pack) showReveal(result, order);
   } catch (error) {
+    if(order.type==="cook") byId("kitchenStatus").textContent=error.message;
     byId('shopStatus').textContent = error.message;
   } finally {
     busy = false;

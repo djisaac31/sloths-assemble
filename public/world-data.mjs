@@ -248,7 +248,14 @@ export const packs = [
     ['Supreme King', 3, [6, 15]], ['Alfred', .05, [16, 17]]
   ]],
   ['Orchard Basket', 70, [['Common', 50, [24]], ['Uncommon', 35, [25]], ['Rare', 15, [26]]]],
-  ['Moonlit Picnic', 125, [['Rare', 60, [27]], ['Epic', 30, [28]], ['Legendary', 10, [29]]]]
+  ['Moonlit Picnic', 125, [['Rare', 60, [27]], ['Epic', 30, [28]], ['Legendary', 10, [29]]]],
+  ...[
+    ['Berry Satchel',32,0,18,24],['Honey Basket',42,1,19,21],
+    ['Trail Runner',65,18,20,26],['Flower Market',68,19,21,22],
+    ['Baker’s Box',85,25,22,23],['Orchard Gold',105,24,26,28],
+    ['Dusk Picnic',120,23,27,29],['Starlit Harvest',155,26,28,29],
+    ['Garlic Bistro',160,8,9,12],['Royal Kitchen',260,10,11,15]
+  ].map(([name,price,a,b,c])=>[name,price,[['Common',60,[a]],['Rare',32,[b]],['Epic',8,[c]]]])
 ];
 export const armour = [
   ['Leafweave Vest', 2, 1], ['Barkplate', 0, 4], ['Silverwind Mail', 4, 3],

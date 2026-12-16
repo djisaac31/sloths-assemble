@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/game.css">
   <link rel="stylesheet" href="/menu.css?v=63">
   <link rel="stylesheet" href="/leaderboard.css">
-  <script type="module" src="/leaderboard.js"></script>
+  <script type="module" src="/leaderboard.js?v=87"></script>
 </head>
 <body>
   <main>
@@ -20,7 +20,16 @@
       </nav>
     </header>
     <section>
-      <h1>Monthly Leaderboards</h1>
+      <h1>Most Sloths Owned</h1>
+      <p>Every sloth you own across your saved adventure worlds counts, including duplicates and hybrids. Sold sloths and parents used in fusions are excluded. This ranking never resets monthly.</p>
+      <p id="myCount" role="status">Counting sloths…</p>
+      <div class="leaderboard-grid"><div>
+        <h2 id="collectorTitle">Top 50 collectors</h2>
+        <table aria-label="Sloths owned"><thead><tr><th>Rank</th><th id="ownerLabel">Player</th><th>Sloths</th></tr></thead><tbody id="rankOwned"></tbody></table>
+      </div></div>
+    </section>
+    <section>
+      <h2>Monthly PvP Leaderboards</h2>
       <p id="rankingMonth"></p>
       <p>Rankings count completed PvP battles between two accounts. Damage includes hits on enemy sloths and treehouses. A new season starts on the first of each month at 00:00 UTC.</p>
       <p id="rankingStatus" role="status">Loading rankings…</p>

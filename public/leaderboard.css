@@ -8,3 +8,6 @@
 .leaderboard-grid td[colspan] { text-align: left; }
 #rankingMonth { color: #42604c; font-weight: 800; }
 #rankingStatus:empty { display: none; }
+.my-rank {background:#ffe5a0;font-weight:800}
+#myCount {font-weight:750;color:#285942}
+#rankOwned td:nth-child(2) {overflow-wrap:anywhere}

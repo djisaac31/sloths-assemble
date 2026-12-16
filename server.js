@@ -147,6 +147,12 @@ function rateLimited(req) {
 }
 
 async function handleApi(req, res, pathname) {
+  if (pathname === '/api/collectors' && req.method === 'GET') {
+    if (GUEST_ONLY) return sendJson(res, 200, { local: true });
+    const { collectors } = await import('./public/collectors.mjs');
+    const session = sessionFromRequest(req);
+    return sendJson(res, 200, { ...collectors(await readUsers(), session?.userId), signedIn: Boolean(session) });
+  }
   if (pathname === '/api/leaderboard' && req.method === 'GET') {
     if (!leaderboard) return sendJson(res, 503, { error: 'The shared leaderboard is offline.' });
     return sendJson(res, 200, await leaderboard.rankings());

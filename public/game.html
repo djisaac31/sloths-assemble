@@ -6,7 +6,8 @@
   <title>Play | Sloths Assemble</title>
   <link rel="stylesheet" href="/game.css?v=84">
   <link rel="stylesheet" href="/menu.css?v=63">
-  <script type="module" src="/game.js?v=84"></script>
+  <script type="module" src="/game.js?v=86"></script>
+<link rel="stylesheet" href="/glide.css">
 </head>
 <body>
   <main>
@@ -16,6 +17,7 @@
         <a data-save-world href="/">Home <small>Game lobby</small></a>
         <a data-save-world data-mode="start" href="/game.html?tab=start&amp;v=13">Start Game <small>Create a world</small></a>
         <a data-save-world data-mode="continue" href="/game.html?tab=continue&amp;v=13">Continue Game <small>Load a world</small></a>
+        <a data-save-world href="/leaderboard.html">Leaderboard <small>Sloths owned &amp; PvP</small></a>
         <a data-save-world href="/collection.html?v=13">Sloth Dex <small>View your sloths</small></a>
         <a id="gardenLink" data-save-world href="/garden.html">Garden <small>Harvest food</small></a>
         <a id="shopLink" data-save-world href="/shop.html">Battle Shop <small>Buy packs</small></a>
@@ -91,6 +93,14 @@
         <ul id="practiceTasks"></ul>
       </div>
       <div class="adventure-only">
+      <button id="openGlide">🦥 Canopy Glide · 1,000 puzzles</button>
+      <details class="sanctuary-panel">
+        <summary id="trailSummary">Trail board</summary>
+        <label>Region <select id="trailArea"><option value="">All regions</option></select></label>
+        <label>Show <select id="trailFilter"><option value="">All trails</option><option value="ready">Ready</option><option value="open">Unfinished</option><option value="pair">Pair hunts</option></select></label>
+        <button id="trailClaim">Collect ready rewards</button>
+        <ul class="camp-contracts" id="trailList" style="max-height:22rem;overflow:auto"></ul>
+      </details>
       <details class="sanctuary-panel">
         <summary>Sloth Sanctuary</summary>
         <p id="sanctuaryLocation"></p>
@@ -286,6 +296,17 @@
         <button id="sceneSkip" type="button">Skip cutscene</button>
       </div>
     </div>
+  </dialog>
+<dialog id="glide" aria-label="Canopy Glide">
+    <div class="glideRow"><strong>Canopy Glide</strong><span id="glideTotal"></span><button id="glideClose">Close</button></div>
+    <div class="glideRow"><select id="glideArea" aria-label="Region"></select><select id="glideLevel" aria-label="Puzzle"></select></div>
+    <div id="glideRules"></div>
+    <div id="glideGrid" aria-label="Swipe or use arrows to slide"></div>
+    <div id="glideStats"></div>
+    <div id="glideNote" role="status"></div>
+    <div class="glideRow"><button data-dir="3" aria-label="Left">←</button><button data-dir="0" aria-label="Up">↑</button><button data-dir="2" aria-label="Down">↓</button><button data-dir="1" aria-label="Right">→</button></div>
+    <div class="glideRow"><button id="glideUndo">Undo</button><button id="glideReset">Restart</button><button id="glideHint">Hint</button></div>
+    <div class="glideRow"><button id="glideBack">Previous</button><button id="glideSkip">Unsolved</button><button id="glideNext">Next →</button></div>
   </dialog>
 </body>
 </html>

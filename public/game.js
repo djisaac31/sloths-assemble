@@ -24,9 +24,9 @@ import { buildDuelMap } from './room-layout.mjs?v=68';
 
 import { equippedSword } from './swords.mjs?v=69';
 
-import { createBoss, tickBoss } from './biome-bosses.mjs?v=84';
+import { createBoss, tickBoss, bossPixels, phase, cue } from './biome-bosses.mjs?v=86';
 
-import { campaignChapter, chapterTitles, chapterBiome, campaignFights } from './campaign.mjs?v=75';
+import { campaignChapter, chapterTitles, chapterBiome, campaignFights } from './campaign.mjs?v=86';
 
 import { difficulties, difficultyFor, campaignItems, campaignItemCount, rewardsForChapter, campaignScenes } from './campaign-kit.mjs?v=76';
 
@@ -665,8 +665,41 @@ function companionHint() {
     name + ' · Scouting for ' + ['seeds', 'treasure', 'rare tracks'][profile.role];
 }
 
+import {trails,claimTrails} from './trails.mjs';
+const region = byId('trailArea'), filter = byId('trailFilter');
+levels.forEach(([name],i)=>region.add(new Option(name,i)));
+function collectTrails(ids){
+  if(!active || practice || room || busy) return;
+  const coins=claimTrails(active,ids);
+  if(coins) saveUpdate('Trail rewards · +'+coins+' coins');
+  else message('Spend some coins first. Your wallet holds 10,000.');
+}
+function renderTrails(){
+  if(!active || practice || room) return;
+  const tasks=trails(active);
+  const ready=t=>t.ready&&!t.claimed;
+  byId('trailSummary').textContent='Trail board · '+tasks.filter(t=>t.claimed).length+'/60 collected · '+tasks.filter(ready).length+' ready';
+  const visible=tasks.filter(t=>(!region.value||t.level===Number(region.value)) &&
+    (!filter.value || (filter.value==='ready'?ready(t):filter.value==='open'?!t.ready:t.missing)));
+  const ids=visible.filter(ready).map(t=>t.id);
+  byId('trailClaim').disabled=!ids.length;
+  byId('trailClaim').onclick=()=>collectTrails(ids);
+  const list=byId('trailList');
+  list.replaceChildren(...visible.sort((a,b)=>Number(ready(b))-Number(ready(a))).map(t=>{
+    const row=document.createElement('li');
+    row.textContent=t.area+' · '+t.label+' · '+Math.min(t.goal,t.count)+'/'+t.goal+
+      (t.missing?.length===1?' · Find '+t.missing[0]:'')+(t.claimed?' ✓':' · '+t.reward+' coins');
+    if(ready(t)) row.append(action('Collect',()=>collectTrails([t.id])));
+    return row;
+  }));
+  if(!visible.length) list.textContent='No matching trails. Try another filter.';
+}
+region.onchange=filter.onchange=renderTrails;
+byId('trailSummary').parentElement.ontoggle=renderTrails;
+
 function collection() {
   if (practice || room) return;
+  renderTrails();
   renderCampQuest();
   renderSanctuary();
   renderContracts();
@@ -727,6 +760,23 @@ function renderFieldReport() {
     defeated + ' sword defeats · ' + (coins >= 0 ? '+' : '') + coins + ' coins';
 }
 
+import {mountGlide} from './glide-ui.mjs';
+const glide=byId('glide');
+const openGlide=mountGlide(glide,()=>active,()=>saveUpdate('Canopy Glide complete!'));
+byId('openGlide').onclick=()=>{
+  if (!active||room||practice||busy) return;
+  resetInput();
+  if(document.pointerLockElement===canvas) document.exitPointerLock();
+  const pausedAt=performance.now(), pausedBoss=boss;
+  glide.onclose=()=>{
+    if(boss && pausedBoss===boss){
+      const pause=performance.now()-pausedAt;
+      if(boss.attackAt)boss.attackAt+=pause;
+      if(boss.readyAt>pausedAt)boss.readyAt+=pause;
+    }
+  };
+  openGlide();
+};
 const sceneDialog = byId('campaignScene');
 
 function showSceneLine() {
@@ -1276,7 +1326,7 @@ function renderExploreTools(now) {
   const bossDistance = boss ? Math.hypot(boss.x - active.x, boss.y - active.y) : Infinity;
   const bossText = boss && boss.health ? bossDistance < 9 ?
     boss.name + ' · ' + boss.health + '/' + boss.maxHealth + ' HP' +
-      (boss.attackAt ? ' · ' + boss.attackName + ' incoming! Back away.' : boss.health <= boss.maxHealth / 2 ? ' · Enraged' : '') :
+      ' · ' + cue(boss) :
     'Boss trail · ' + boss.name + ' is ' + compassDirection(active, boss) + '.' :
     active.bossWins?.includes(active.level) ? 'Biome boss defeated.' : '';
   if (bossStatus.textContent !== bossText) bossStatus.textContent = bossText;
@@ -1491,20 +1541,19 @@ function drawSloth(sprite, depths, now) {
   const key = sprite.sloth.boss ? sprite.sloth.name : sprite.sloth.dummy ? 'dummy' : sprite.sloth.kind;
   if (!slothSurfaces.has(key)) {
     const pixels = sprite.sloth.boss ?
-      [[2, 6, 12, 9, '#575154'], [4, 3, 8, 8, '#78646c'], [2, 1, 3, 5, sprite.sloth.color],
-        [11, 1, 3, 5, sprite.sloth.color], [5, 6, 2, 2, '#fff0d6'], [9, 6, 2, 2, '#fff0d6'],
-        [6, 9, 4, 2, '#372b36'], [1, 11, 4, 4, '#433b43'], [11, 11, 4, 4, '#433b43']] : sprite.sloth.dummy ?
+      bossPixels(sprite.sloth) : sprite.sloth.dummy ?
       [[7, 4, 3, 12, '#7b502f'], [3, 1, 11, 10, '#bc8750'], [5, 3, 7, 6, '#fff3d4'],
         [7, 4, 3, 4, '#a73b35']] : slothPixels[sprite.sloth.kind];
     slothSurfaces.set(key, shadedSloth(pixels));
   }
   const image = slothSurfaces.get(key);
-  const left = sprite.screen - scale * .36;
+  const size = scale * (sprite.sloth.boss ? 1.32 + (sprite.sloth.tier??0)*.12 : .72);
+  const left = sprite.screen - size / 2;
   const elevation = sprite.sloth.elevation || 0;
   const climbing = ['up', 'down'].includes(sprite.sloth.climb?.phase);
   const reach = climbing ? Math.sin(now / 125) * scale * .014 : 0;
-  const top = horizon + scale * (eyeHeight - .75 - elevation) + stride + reach;
-  const size = scale * .72;
+  const top = horizon + scale * (eyeHeight - .03 - elevation) - size + stride + reach;
+
   const start = Math.max(0, Math.floor(left));
   const end = Math.min(width, Math.ceil(left + size));
   const floor = horizon + scale * eyeHeight;
@@ -1775,10 +1824,11 @@ function draw(now) {
         sprite.distance < depths[mid]) visibleClimber = sprite.sloth;
     const scale = focal / sprite.distance;
     const elevation = sprite.sloth.elevation || 0;
-    const projectedHead = horizon + scale * (eyeHeight - .75 - elevation);
+    const bodySize = sprite.sloth.boss ? 1.32 + (sprite.sloth.tier??0)*.12 : .72;
+    const projectedHead = horizon + scale * (eyeHeight - bodySize - .03 - elevation);
     const projectedFeet = horizon + scale * (eyeHeight - elevation);
     if (screenCenter < projectedHead || screenCenter > projectedFeet ||
-        sprite.distance >= depths[width / 2] || Math.abs(sprite.screen - width / 2) >= scale * .31) continue;
+        sprite.distance >= depths[width / 2] || Math.abs(sprite.screen - width / 2) >= scale * bodySize * .43) continue;
     const range = Math.hypot(sprite.sloth.x - active.x, sprite.sloth.y - active.y);
     if (range <= 2.9 && elevation <= .08) target = sprite.sloth;
     if (binoculars && range <= 15 && !sprite.sloth.boss && !sprite.sloth.shared) sightingTarget = sprite.sloth;
@@ -1893,15 +1943,26 @@ function draw(now) {
       ctx.fillText(varieties[sightingTarget.kind][0] + ' · Wildlife journal', width / 2, height - 31);
     }
   }
-  if (target?.boss) {
-    ctx.fillStyle = '#172839dc';
-    ctx.fillRect(width / 2 - 135, 14, 270, 37);
-    ctx.fillStyle = target.attackAt ? '#ffb17a' : '#fff4dc';
-    ctx.font = 'bold 16px system-ui';
-    ctx.textAlign = 'center';
-    ctx.fillText(target.name + ' · ' + target.health + '/' + target.maxHealth + ' HP', width / 2, 38);
-    return;
+  if (boss?.health && Math.hypot(boss.x-active.x,boss.y-active.y)<6 && clearPath(boss)) {
+    const w=Math.min(380,width-20), x=(width-w)/2;
+    ctx.save();
+    if(target && !target.boss) ctx.translate(0,72);
+    ctx.fillStyle='#111927ed';
+    ctx.fillRect(x,6,w,65);
+    ctx.fillStyle='#593044';
+    ctx.fillRect(x+10,31,w-20,7);
+    ctx.fillStyle=boss.color;
+    ctx.fillRect(x+10,31,(w-20)*boss.health/boss.maxHealth,7);
+    ctx.font='bold 15px system-ui';
+    ctx.textAlign='center';
+    ctx.fillStyle='#fff4dc';
+    ctx.fillText(boss.name+' · Phase '+phase(boss)+' · '+boss.health+'/'+boss.maxHealth,width/2,24,w-18);
+    ctx.fillStyle=boss.attackAt?'#ffbf7b':'#bdefd4';
+    ctx.fillText(cue(boss),width/2,57,w-16);
+    if(boss.attackAt && !room) ctx.fillRect(x+10,63,(w-20)*Math.max(0,1-(boss.attackAt-now)/boss.duration),4);
+    ctx.restore();
   }
+  if(target?.boss)return;
   if (target?.shared) {
     ctx.font = 'bold 15px system-ui';
     ctx.textAlign = 'center';
@@ -1968,7 +2029,7 @@ function isCrouching() {
 function tick(now) {
   const dt = last ? Math.min((now - last) / 1000, .05) : 0;
   last = now;
-  if (sceneDialog.open) {
+  if (glide.open || sceneDialog.open) {
     sampleTime = sampleFrames = 0;
     frame = requestAnimationFrame(tick);
     return;
@@ -2045,7 +2106,8 @@ function tick(now) {
   const fruitShield = usingFruit('ward', now) ? (fruitEffect.awakened ? .33 : .5) :
     usingFruit('dawn', now) && fruitEffect.awakened ? .5 : 1;
   const damageScale = difficultyFor(active).damage * (now < itemWardUntil ? .5 : 1) * (hasSkill(active, 'thick-bark') ? .75 : 1) * fruitShield * (now < conquerorUntil ? .20 : now < hakiUntil ? .35 : 1);
-  const bossDamage = !busy && !room ? tickBoss(boss, active, now) : 0;
+  const strike = !busy && !room ? tickBoss(boss, active, now, jumpHeight) : 0;
+  const bossDamage = strike && clearPath(boss) ? strike : 0;
   if (bossDamage && practiceFight) {
     practiceFight.hits++;
     renderCampActivities();
@@ -2527,7 +2589,7 @@ for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
 
 
 document.addEventListener('keydown', event => {
-  if (sceneDialog.open || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || !active || byId('play').hidden || ['SELECT', 'INPUT'].includes(document.activeElement?.tagName) || (event.code === 'Space' && document.activeElement?.tagName === 'BUTTON')) return;
+  if (glide.open || sceneDialog.open || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || !active || byId('play').hidden || ['SELECT', 'INPUT'].includes(document.activeElement?.tagName) || (event.code === 'Space' && document.activeElement?.tagName === 'BUTTON')) return;
   if (!/^(Key[WASDEC]|Arrow(Left|Right|Up|Down)|Shift(Left|Right)|Space|KeyF|KeyQ|KeyB|KeyR|KeyH|BracketLeft|BracketRight)$/.test(event.code)) return;
   event.preventDefault();
   if (event.code === 'Space' && !event.repeat) jump();

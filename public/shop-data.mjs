@@ -1,4 +1,4 @@
-import { armour, armourPacks, foods, packs, slothStats, slothKind, ownsSloth, fusionRecipes, isWildId, exclusiveSquads } from './world-data.mjs?v=70';
+import { armour, armourPacks, foods, packs, slothStats, slothKind, ownsSloth, fusionRecipes, isWildId, exclusiveSquads } from './world-data.mjs?v=85';
 
 import { swordOrder } from './swords.mjs?v=69';
 
@@ -38,7 +38,9 @@ export function foodDrop(tiers, random) {
   throw new Error('Invalid pack odds.');
 }
 
+import {cook} from './kitchen.mjs';
 export function shopOrder(world, order, random = Math.random) {
+  if (order.type === 'cook') return cook(world.food,order.item,order.quantity);
   if (order.type === 'buySword' || order.type === 'equipSword') return swordOrder(world, order, random);
   if (order.type === 'fuse') {
     const recipe = fusionRecipes.find(entry => entry.id === order.recipe);

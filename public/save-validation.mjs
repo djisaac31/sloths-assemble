@@ -25,6 +25,8 @@ export function validWorld(world, catalogue, garden, maps, goals, skills, powers
     [world.x, world.y].every(value => Number.isFinite(value) && value >= 1 && value < maps.biomeSize(world.level ?? 0) - 1) &&
     Number.isFinite(world.angle) && (world.health === undefined ||
       (Number.isInteger(world.health) && world.health >= 1 && world.health <= 100)) &&
+    (world.glideStars === undefined || (typeof world.glideStars === 'string' && /^[0-3]{0,1000}$/.test(world.glideStars))) &&
+    (world.trailClaims === undefined || validBiomeList(world.trailClaims,60)) &&
     Array.isArray(world.tamed) && world.tamed.length <= capacity &&
     new Set(world.tamed).size === world.tamed.length &&
     (world.rolls === undefined || (Array.isArray(world.rolls) && world.rolls.length === catalogue.levels.length &&
