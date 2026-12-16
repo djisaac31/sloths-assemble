@@ -2634,20 +2634,22 @@ for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     if (lookPointer?.id === event.pointerId) lookPointer = null;
   });
 }
+canvas.addEventListener('pointerdown', event => {
+  if (event.pointerType !== 'mouse' || event.sourceCapabilities?.firesTouchEvents) return;
+  if (event.button === 2 || (event.button === 0 && event.ctrlKey)) {
+    event.preventDefault();
+    tame();
+  }
+});
 canvas.addEventListener('click', event => {
-  if (event.button !== 0 || event.pointerType === 'touch' || event.pointerType === 'pen' ||
+  if (event.button !== 0 || event.ctrlKey || event.pointerType === 'touch' || event.pointerType === 'pen' ||
       event.sourceCapabilities?.firesTouchEvents) return;
   swingSword();
   if (document.pointerLockElement !== canvas) {
     canvas.requestPointerLock?.()?.catch(() => {});
   }
 });
-canvas.addEventListener('contextmenu', event => {
-  event.preventDefault();
-  if (event.pointerType === 'touch' || event.pointerType === 'pen' ||
-      event.sourceCapabilities?.firesTouchEvents) return;
-  tame();
-});
+canvas.addEventListener('contextmenu', event => event.preventDefault());
 document.addEventListener('mousemove', event => {
   if (active && document.pointerLockElement === canvas) {
     active.angle += event.movementX * .003;
