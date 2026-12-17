@@ -58,3 +58,14 @@ header,section {box-shadow:0 12px 35px #28463012}
 #build {margin-bottom:.4rem}
 #timer {color:#ffd98b}
 #training button {margin:2px}
+#mist {background:linear-gradient(145deg,#122b30ec,#091e24e0);mask-composite:intersect}
+#arena .treehouse {width:6.7rem;height:auto;min-height:3.5rem;overflow-wrap:normal;border-radius:.75rem;background:linear-gradient(#955d39,#60371f);text-shadow:0 1px 2px #351906}
+#arena .formation {background:linear-gradient(#217bad,#164462);border-radius:16px}
+#arena .formation.enemy {background:linear-gradient(#b14e39,#712e2b)}
+#arena .formation canvas {width:28px}
+#arena .formation.active {z-index:12;outline:3px solid #ffe78a;outline-offset:3px}
+#arena .formation::after {content:attr(data-label);position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);white-space:nowrap;font:bold 12px system-ui;color:#fff;background:#102821ed;padding:3px 7px;border-radius:8px;pointer-events:none}
+#roster {display:flex;gap:.35rem;overflow:auto;flex:1;min-width:min(100%,230px);scrollbar-width:thin}
+#arena #roster button {white-space:nowrap;background:#164967;border:1px solid #74c8ed;color:white}
+#arena #roster button[aria-pressed=true]{color:#17342e;background:#ffe38a;border-color:#fff1b1}
+#viewport {scrollbar-color:#77a791 #152c25;scrollbar-width:thin}

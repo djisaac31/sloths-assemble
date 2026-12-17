@@ -560,7 +560,31 @@ function economy() {
   byId('battlefield').style.setProperty('--lights',lights.map(o=>
     'radial-gradient(ellipse 29% 56% at '+o.x+'% '+o.y+'%, #fbffb933 70%, transparent 100%)').join(','));
   const sight=[...lights,...(home.tower?[home.tower]:[])];
-  byId('mist').style.maskImage=sight.map(v=>'radial-gradient(ellipse '+(v===home.tower?'32% 32%':'22% 22%')+' at '+v.x+'% '+v.y+'%, black 92%, transparent)').join(',');
+  byId('mist').style.maskImage=sight.map(v=>'radial-gradient(ellipse '+(v===home.tower?'32% 32%':'22% 22%')+' at '+v.x+'% '+v.y+'%, transparent 92%, black 100%)').join(',');
+  byId('mist').style.maskComposite='intersect';
+  const roster=byId('roster');
+  const army=room.units.filter(u=>u.side===room.side);
+  const rosterKey=JSON.stringify(army.map(u=>[u.id,u.name,u.count,u.hp>0]));
+  if(roster.dataset.key!==rosterKey){
+    roster.dataset.key=rosterKey;
+    roster.replaceChildren();
+    for(const unit of army){
+      const button=document.createElement('button');
+      button.type='button';
+      button.dataset.unit=unit.id;
+      button.title=unit.members.join(', ');
+      button.textContent=unit.name+' ×'+unit.count+(unit.hp<=0?' · Down':'');
+      button.disabled=unit.hp<=0;
+      button.onclick=()=>{
+        const current=room.units.find(u=>u.id===unit.id);
+        if(!current?.hp)return;
+        selectUnit(current.id);
+        pan(current.x/100,current.y/100);
+      };
+      roster.append(button);
+    }
+  }
+  for(const button of roster.children)button.setAttribute('aria-pressed',String(button.dataset.unit===String(selected)));
   byId('mist').hidden=room.phase==='finished';
   const c=byId('mini').getContext('2d');
   c.clearRect(0,0,180,90);
@@ -598,6 +622,7 @@ function formation(token,u){
   const cols=Math.ceil(Math.sqrt(u.count));
   token.style.setProperty('--cols',cols);
   token.classList.add('formation');
+  token.dataset.label=u.name+' ×'+u.count;
   for(const [i,name] of u.members.entries()){
     const sprite=document.createElement('canvas');
     sprite.width=sprite.height=16;
