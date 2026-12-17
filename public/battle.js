@@ -562,7 +562,7 @@ function economy() {
   const sight=[...lights,...(home.tower?[home.tower]:[])];
   byId('mist').style.maskImage=sight.map(v=>'radial-gradient(ellipse '+(v===home.tower?'32% 32%':'22% 22%')+' at '+v.x+'% '+v.y+'%, transparent 92%, black 100%)').join(',');
   byId('mist').style.maskComposite='intersect';
-  const roster=byId('roster');
+  const roster=byId('squadFinder');
   const army=room.units.filter(u=>u.side===room.side);
   const rosterKey=JSON.stringify(army.map(u=>[u.id,u.name,u.count,u.hp>0]));
   if(roster.dataset.key!==rosterKey){
