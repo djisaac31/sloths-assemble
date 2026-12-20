@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sloths Assemble</title><link rel="stylesheet" href="/styles.css">
+<main class="page-shell"><h1>Sloths Assemble</h1><p id="status">Opening your forest…</p><a href="/" id="direct" target="_blank" rel="noopener" hidden>Open Sloths Assemble in a new tab</a></main>
+<script>
+const hub='https://stormy-tropic-czw3.here.now';
+if(parent===self)location.replace('/');
+else {
+ async function receive(e){
+  if(e.origin!==hub||e.source!==parent||e.data?.kind!=='sloth-play')return;
+  removeEventListener('message',receive);
+  if(!e.data.token)return location.replace('/');
+  try{
+   const r=await fetch('/api/frame-login',{method:'POST',headers:{Authorization:'Bearer '+e.data.token}});
+   if(!r.ok)throw Error('Please reconnect with Shared sign-in in the library.');
+   const me=await (await fetch('/api/me')).json();
+   if(!me.user||me.user.username!==(await r.json()).name)throw Error('Your browser blocked the embedded sign-in.');
+   location.replace('/');
+  }catch(err){document.getElementById('status').textContent=err.message;document.getElementById('direct').hidden=false}
+ }
+ addEventListener('message',receive);
+ parent.postMessage({kind:'sloth-ready'},hub);
+}
+</script>

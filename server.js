@@ -107,28 +107,30 @@ function sign(value) {
 }
 
 function sessionFromRequest(req) {
-  const token = parseCookies(req).sloth_session;
+  const token = (parseCookies(req).sloth_hub || parseCookies(req).sloth_session);
   if (!token) return null;
   const [id, signature] = token.split('.');
   if (!id || !signature || sign(id) !== signature) return null;
   const session = sessions.get(id);
-  if (!session || session.expiresAt < Date.now()) {
+  if (!session || (session.grant && !require("./universe").active(session.grant)) || session.expiresAt < Date.now()) {
     sessions.delete(id);
     return null;
   }
   return session;
 }
 
-function createSession(res, user) {
+function createSession(res, user, embedded=false, grant=null) {
   const id = crypto.randomBytes(24).toString('base64url');
-  sessions.set(id, { userId: user.id, username: user.username, expiresAt: Date.now() + SESSION_TTL_MS });
+  sessions.set(id, { grant, userId: user.id, username: user.username, expiresAt: Date.now() + SESSION_TTL_MS });
+  if(embedded) return res.setHeader('Set-Cookie', 'sloth_hub='+id+'.'+sign(id)+'; HttpOnly; Secure; Partitioned; SameSite=None; Path=/; Max-Age=43200');
   const secure = IS_PRODUCTION ? '; Secure' : '';
   res.setHeader('Set-Cookie', `sloth_session=${id}.${sign(id)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure}`);
 }
 
 function clearSession(req, res) {
-  const token = parseCookies(req).sloth_session;
+  const token = (parseCookies(req).sloth_hub || parseCookies(req).sloth_session);
   if (token) sessions.delete(token.split('.')[0]);
+  if(parseCookies(req).sloth_hub)return res.setHeader('Set-Cookie','sloth_hub=; HttpOnly; Secure; Partitioned; SameSite=None; Path=/; Max-Age=0');
   res.setHeader('Set-Cookie', `sloth_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${IS_PRODUCTION ? '; Secure' : ''}`);
 }
 
@@ -149,6 +151,14 @@ function rateLimited(req) {
 }
 
 async function handleApi(req, res, pathname) {
+  if(pathname==='/api/frame-login'){
+    if(req.method!=='POST'||!req.headers.origin||!allowedOrigin(req))return sendJson(res,403,{error:'Invalid origin'});
+    const token=req.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
+    const grant=require('./universe').active(token);
+    if(!grant)return sendJson(res,401,{error:'Reconnect your Sloths account.'});
+    createSession(res,{id:grant.id,username:grant.name},true,token);
+    return sendJson(res,200,{name:grant.name});
+  }
   if (pathname.startsWith('/api/universe/')) return require('./universe').universe(req,res,pathname,
     {database,session:sessionFromRequest(req),readBody,sendJson,allowedOrigin});
   if (pathname === '/api/collectors' && req.method === 'GET') {
@@ -343,7 +353,7 @@ async function handleApi(req, res, pathname) {
       return true;
     });
     if (!created) return sendJson(res, 409, { error: 'That username is already taken.' });
-    createSession(res, user);
+    createSession(res, user, req.headers['x-sloth-frame']==='1');
     return sendJson(res, 201, { user: { username: user.username } });
   }
 
@@ -353,7 +363,7 @@ async function handleApi(req, res, pathname) {
     const password = String(body.password || '');
     const user = (await readUsers()).find(item => item.normalized === normalized);
     if (!user || !verifyPassword(password, user.salt, user.hash)) return sendJson(res, 401, { error: 'Username or password is incorrect.' });
-    createSession(res, user);
+    createSession(res, user, req.headers['x-sloth-frame']==='1');
     return sendJson(res, 200, { user: { username: user.username } });
   }
 
@@ -378,7 +388,7 @@ function serveStatic(req, res, pathname) {
       'Content-Type': contentTypes[extension] || 'application/octet-stream',
       'Cache-Control': extension === '.png' ? 'public, max-age=86400' : 'no-cache, must-revalidate',
       'X-Content-Type-Options': 'nosniff',
-      'X-Frame-Options': 'DENY',
+      'Content-Security-Policy': path.basename(filePath)==='universe.html' ? "frame-ancestors 'none'" : "frame-ancestors https://stormy-tropic-czw3.here.now",
       'Referrer-Policy': 'no-referrer'
     });
     res.end(data);

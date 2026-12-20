@@ -37,4 +37,4 @@ async function universe(req,res,path,{database,session,readBody,sendJson,allowed
   });
   return revision?send(200,{revision}):send(409,{error:'Another tab saved first. Reopen this game.'});
 }
-module.exports={universe};
+module.exports={universe,active(token){const g=grants.get(token);return g && g.until>Date.now()?g:null}};
